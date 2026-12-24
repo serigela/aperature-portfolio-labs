@@ -3,6 +3,8 @@ package com.aperture.web;
 import com.aperture.domain.Instrument;
 import com.aperture.service.PortfolioService;
 import org.springframework.http.*;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
@@ -15,8 +17,18 @@ public class PortfolioController {
     public record FeedCommand(Boolean running, Double volatility){}
     @GetMapping("/instruments") public List<Instrument> instruments(){return Instrument.UNIVERSE;}
     @GetMapping("/portfolio") public PortfolioService.State portfolio(){return service.snapshot();}
+    @GetMapping("/ledger") public PortfolioService.LedgerPage ledger(
+        @RequestParam(required=false) Long beforeSeq, @RequestParam(defaultValue="50") int limit,
+        @RequestParam(required=false) String symbol,
+        @RequestParam(required=false) com.aperture.domain.PortfolioMath.Side side) {
+        return service.ledger(beforeSeq,limit,symbol,side);
+    }
     @GetMapping("/audit") public PortfolioService.Audit audit(){return service.reconcile();}
     @GetMapping("/risk") public PortfolioService.Risk risk(){return service.risk();}
+    public record StressCommand(int defaultBps, Map<String,Integer> sectorShocks){}
+    @PostMapping("/risk/stress") public com.aperture.domain.StressScenario.Result stress(@RequestBody StressCommand command){
+        return service.stress(command.defaultBps(),command.sectorShocks());
+    }
     @PostMapping("/orders") public ResponseEntity<PortfolioService.Transaction> order(@RequestBody PortfolioService.Order request){
         return ResponseEntity.ok(service.execute(request));
     }
@@ -26,6 +38,10 @@ public class PortfolioController {
     @PostMapping("/reset") public PortfolioService.State reset(@RequestHeader(value="X-Confirm-Reset",required=false) String confirmation){
         if(!"RESET-DEMO".equals(confirmation))throw new IllegalArgumentException("Explicit demo reset confirmation required");
         service.reset();return service.snapshot();
+    }
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<Map<String,String>> malformedRequest() {
+        return ResponseEntity.badRequest().body(Map.of("error","Invalid request body or parameter"));
     }
     @ExceptionHandler(IllegalArgumentException.class) public ResponseEntity<Map<String,String>> badOrder(IllegalArgumentException ex){
         return ResponseEntity.badRequest().body(Map.of("error",ex.getMessage()==null?"Invalid request":ex.getMessage()));

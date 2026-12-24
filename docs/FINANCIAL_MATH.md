@@ -28,3 +28,7 @@ Total lifetime P&L = marked equity − initial capital = realized + unrealized (
 ## Why cents?
 
 Binary floating-point cannot exactly represent every decimal cent. Integer cents and exact arithmetic make ledger invariants testable. Real systems may need additional decimal scales for fractional shares, rates and FX, multi-currency accounting, rounding policies and explicit monetary types.
+
+## Sector-specific stress
+
+Apply a basis-point shock to each sector mark, rounding the resulting value half-up to cents, then sum with unchanged cash. A default shock applies to sectors without an explicit override. For example, a $200 technology exposure with −10% loses $20; a $100 financial exposure with +5% gains $5. With $100 cash, total equity falls from $400 to $385. These shocks are scenarios, not estimated probabilities.

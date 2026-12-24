@@ -21,6 +21,7 @@ public class PortfolioService implements ApplicationRunner {
     public record Account(long cash, long realized, long seq, long tick, boolean running, double volatility) {}
     public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
     public record Transaction(String id, String symbol, long qty, long price, Side side, long time, long realized, long total, String status, long seq) {}
+    public record LedgerPage(List<Transaction> items, Long nextBeforeSeq) {}
     public record Snapshot(long time, long value) {}
     public record State(long cash, long realized, long seq, long tick, boolean running, double volatility,
                         Map<String,Position> positions, Map<String,Long> quotes, Map<String,Long> previous,
@@ -83,6 +84,24 @@ public class PortfolioService implements ApplicationRunner {
         List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
                 db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade),history,returns);
+    }
+    /** Descending keyset pagination avoids unbounded reads and OFFSET under new fills. */
+    @Transactional(readOnly=true)
+    public LedgerPage ledger(Long beforeSeq, int limit, String symbol, Side side) {
+        if(limit<1 || limit>200 || (beforeSeq!=null && beforeSeq<1))
+            throw new IllegalArgumentException("Limit must be 1–200 and cursor positive");
+        if(symbol!=null && Instrument.UNIVERSE.stream().noneMatch(i->i.symbol().equals(symbol)))
+            throw new IllegalArgumentException("Unknown instrument");
+        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE 1=1");
+        List<Object> args=new ArrayList<>();
+        if(beforeSeq!=null){sql.append(" AND seq<?");args.add(beforeSeq);}
+        if(symbol!=null){sql.append(" AND symbol=?");args.add(symbol);}
+        if(side!=null){sql.append(" AND side=?");args.add(side.name());}
+        sql.append(" ORDER BY seq DESC LIMIT ?");args.add(limit+1);
+        var rows=db.query(sql.toString(),this::mapTrade,args.toArray());
+        boolean more=rows.size()>limit;
+        var items=List.copyOf(rows.subList(0,Math.min(limit,rows.size())));
+        return new LedgerPage(items,more?items.getLast().seq():null);
     }
     @Transactional
     public Transaction execute(Order order) {
@@ -148,8 +167,17 @@ public class PortfolioService implements ApplicationRunner {
         Map<String,Position> replay=new TreeMap<>();
         var mismatches=new ArrayList<String>();
         long cash=PortfolioMath.STARTING_CASH,realized=0;
+        long expectedSeq=1;
         for(var t:ledger){
-            var fill=PortfolioMath.execute(cash,replay.getOrDefault(t.symbol,new Position(0,0)),t.side,t.qty,t.price);
+            if(t.seq()!=expectedSeq) mismatches.add("Sequence gap: expected "+expectedSeq+", found "+t.seq());
+            expectedSeq=t.seq()+1;
+            PortfolioMath.Fill fill;
+            try {
+                fill=PortfolioMath.execute(cash,replay.getOrDefault(t.symbol,new Position(0,0)),t.side,t.qty,t.price);
+            } catch(IllegalArgumentException | ArithmeticException ex) {
+                mismatches.add("Invalid ledger fill "+t.id+": "+ex.getMessage());
+                return new Audit(false,cash,a.cash,realized,a.realized,ledger.size(),List.copyOf(mismatches));
+            }
             cash=fill.cash();realized=Math.addExact(realized,fill.realized());
             if(fill.position().qty()==0)replay.remove(t.symbol);else replay.put(t.symbol,fill.position());
             if(fill.total()!=t.total || fill.realized()!=t.realized)mismatches.add("Fill "+t.id+" differs from replay");
@@ -158,7 +186,14 @@ public class PortfolioService implements ApplicationRunner {
         if(realized!=a.realized)mismatches.add("Realized P&L differs from ledger replay");
         if(!replay.equals(positions()))mismatches.add("Positions differ from ledger replay");
         if(ledger.size()!=a.seq)mismatches.add("Sequence count differs from ledger length");
+        if(expectedSeq-1!=a.seq)mismatches.add("Last ledger sequence differs from account sequence");
         return new Audit(mismatches.isEmpty(),cash,a.cash,realized,a.realized,ledger.size(),mismatches);
+    }
+    @Transactional
+    public com.aperture.domain.StressScenario.Result stress(int defaultBps, Map<String,Integer> sectorShocks){
+        var r=risk();
+        return com.aperture.domain.StressScenario.calculate(Math.subtractExact(r.equity(),r.exposure()),
+            r.sectorExposure(),defaultBps,sectorShocks);
     }
     @Transactional
     public Risk risk(){

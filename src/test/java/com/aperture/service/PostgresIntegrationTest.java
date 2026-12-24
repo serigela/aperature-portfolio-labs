@@ -1,0 +1,38 @@
+package com.aperture.service;
+
+import com.aperture.domain.PortfolioMath.Side;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.concurrent.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIfEnvironmentVariable(named="TEST_POSTGRES_URL",matches=".+")
+@SpringBootTest(properties={
+ "spring.datasource.url=${TEST_POSTGRES_URL:jdbc:h2:mem:unused}",
+ "spring.datasource.username=${TEST_POSTGRES_USER:sa}",
+ "spring.datasource.password=${TEST_POSTGRES_PASSWORD:}",
+ "aperture.feed-enabled=false"
+})
+class PostgresIntegrationTest {
+    @Autowired PortfolioService service;
+    @Autowired JdbcTemplate db;
+    @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
+        service.reset();
+        assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
+        var before=service.snapshot();
+        var req=new PortfolioService.Order("postgres-retry","AAPL",Side.buy,1,null);
+        try(var pool=Executors.newFixedThreadPool(2)){
+            var gate=new CountDownLatch(1);
+            var one=pool.submit(()->{gate.await();return service.execute(req);});
+            var two=pool.submit(()->{gate.await();return service.execute(req);});
+            gate.countDown();
+            assertEquals(one.get(10,TimeUnit.SECONDS),two.get(10,TimeUnit.SECONDS));
+        }
+        assertEquals(before.seq()+1,service.snapshot().seq());
+        assertTrue(service.reconcile().reconciled());
+        assertEquals(1,service.ledger(null,50,"AAPL",Side.buy).items().stream().filter(t->t.id().equals("postgres-retry")).count());
+    }
+}

@@ -57,6 +57,16 @@ class PortfolioIntegrationTest {
         service.reset();
         assertTrue(service.reconcile().reconciled());
     }
+    @Test void auditReportsGapsAndImpossibleFills(){
+        db.update("UPDATE trade_fill SET seq=99 WHERE seq=1");
+        assertFalse(service.reconcile().reconciled());
+        assertTrue(service.reconcile().discrepancies().stream().anyMatch(s->s.contains("Sequence gap")));
+        service.reset();
+        db.update("UPDATE trade_fill SET qty=100000 WHERE seq=1");
+        var audit=service.reconcile();
+        assertFalse(audit.reconciled());
+        assertTrue(audit.discrepancies().stream().anyMatch(s->s.contains("Invalid ledger fill")));
+    }
     @Test void simulatedFeedCanPause(){
         var initial=service.snapshot();
         service.setFeed(false,3.0);
