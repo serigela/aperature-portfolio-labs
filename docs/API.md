@@ -60,3 +60,14 @@ Parameters default to the values shown above. Horizon is 1–30 ticks, paths 100
 - `distribution`: horizonTicks, paths, seed, observations, p05, median, p95, probabilityLoss, var95, expectedShortfall95. Risk outputs are dimensionless fractions, not currency.
 
 The response reflects a single captured snapshot. Repeating the same settings on an unchanged sample produces an identical distribution; a new tick can change it. There is no order execution, balance modification, or persistence of scenario results. The model uses up to 300 historical synthetic account returns, not instrument predictions.
+
+## Cost basis comparison
+
+`GET /api/accounting/comparison` returns a consistent captured snapshot:
+
+- `asOfTick`, `asOfSeq`: synthetic market tick and last stored execution sequence.
+- `balancesMatch`, `discrepancies`: checks replayed average-cost positions, cash, realized P&L and fill count against stored account state. Use `/api/audit` for the full per-fill reconciliation.
+- `accounting`: cash, equity, fillCount, averageCost and fifo totals, and rows for each historically traded symbol, including closed positions. Totals fields are basis, realized, unrealized and totalPnl, all integer USD cents.
+- Each row contains symbol, quantity, marketValue, averageCost, fifo, openLotCount and openLots. Each open lot contains buySeq, quantity and price in cents; openLots previews the first 100 remaining FIFO lots per symbol, while totals include every lot.
+
+The database lock is held only during the bounded read, not the replay. A ledger larger than 25,000 fills returns HTTP 400 rather than loading or calculating unbounded data. No writes, tax calculations, order-policy changes or actual brokerage data are involved.

@@ -46,3 +46,20 @@ For example, if all observed tick returns equal −2%, a five-tick path returns 
 Settings are bounded to 30 ticks and 10,000 paths (at most 300,000 draws per call). The service obtains a consistent historical sample and current equity inside a short database transaction, releases its lock, then performs the pure deterministic calculation. Seeded random sampling is reproducible for the same ordered input history and settings.
 
 **Model limitations:** simulated tick returns are not daily returns, are not annualized, and reflect past account holdings and cash that may differ from today's positions. Resampling assumes independent, identically distributed returns; it ignores autocorrelation, volatility regimes, liquidity, fat-tail behavior outside the observed sample, and changes to current holdings. No results should be interpreted as predictions or recommendations. 
+
+## FIFO versus average-cost realization
+
+Buy 3 shares at $1.00 and then 2 shares at $2.00 ($7 total basis). Sell 4 at $3.00, receiving $12.
+
+| Metric | Average cost | FIFO |
+|---|---:|---:|
+| Released cost basis | $5.60 | $5.00 |
+| Realized gain | $6.40 | $7.00 |
+| Remaining basis | $1.40 | $2.00 |
+| Remaining marked value at $2.50 | $2.50 | $2.50 |
+| Unrealized gain | $1.10 | $0.50 |
+| Total P&L | $7.50 | $7.50 |
+
+FIFO consumes the three oldest $1.00 shares plus one $2.00 share; the second lot retains one share. The average-cost policy apportions the $7 basis across all five shares. Both approaches conserve proceeds, cash, quantity and total P&L; they differ in when cost is recognized. Full liquidation releases all remaining basis and makes cumulative realized gains converge under the same execution history.
+
+The replay stores a FIFO deque for each symbol, with buy sequence and original unit price. Each sale removes or splits its oldest lot until its quantity is satisfied. Integer cents avoid rounding a FIFO lot's cost. Average-cost realization uses the project's existing exact rounding rules. Aggregate replay is linear in fills and lots, with a sorted symbol aggregation; the endpoint refuses ledgers over 25,000 fills and caps lot previews at 100 per symbol. This is an analytical comparison, not a tax model or the actual execution accounting policy.

@@ -123,3 +123,7 @@ Use **Transactions** to filter the server-backed execution ledger and load older
 ### Monte Carlo risk lab
 
 The Risk analytics page also includes a reproducible bootstrap projection. Select 1–30 simulation ticks, 100–10,000 paths, and a nonnegative seed. After at least 20 observations, the service resamples historical simulated account returns and reports the 5th, median and 95th percentile terminal returns, loss frequency, 95% VaR and expected shortfall. The computation is read-only, bounded, and releases the database transaction before sampling. These projections are educational, not forecasts or current-holdings estimates. See [financial math](docs/FINANCIAL_MATH.md) and [API contract](docs/API.md).
+
+### Cost basis and lot accounting lab
+
+The **Cost basis & lots** workspace replays up to 25,000 executions in sequence, reconstructs first-in-first-out (FIFO) lots, and independently replays the authoritative average-cost policy. It displays per-symbol basis, realized and unrealized P&L, the remaining purchase lots, and aggregate balance checks. Both policies preserve total P&L; only cost attribution differs. Refresh after a trade or quote change. The FIFO view is read-only and does not change the execution policy, ledger, or balances. See the [worked examples](docs/FINANCIAL_MATH.md) and [API contract](docs/API.md).
