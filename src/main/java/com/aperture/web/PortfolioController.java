@@ -16,7 +16,7 @@ public class PortfolioController {
     public PortfolioController(PortfolioService service){this.service=service;}
     public record FeedCommand(Boolean running, Double volatility){}
     @GetMapping("/instruments") public List<Instrument> instruments(){return Instrument.UNIVERSE;}
-    @GetMapping("/portfolio") public PortfolioService.State portfolio(){return service.snapshot();}
+    @GetMapping("/portfolio") public PortfolioService.State portfolio(@RequestParam(defaultValue="true") boolean includeTransactions){return service.snapshot(includeTransactions);}
     @GetMapping("/ledger") public PortfolioService.LedgerPage ledger(
         @RequestParam(required=false) Long beforeSeq, @RequestParam(defaultValue="50") int limit,
         @RequestParam(required=false) String symbol,
@@ -32,12 +32,12 @@ public class PortfolioController {
     @PostMapping("/orders") public ResponseEntity<PortfolioService.Transaction> order(@RequestBody PortfolioService.Order request){
         return ResponseEntity.ok(service.execute(request));
     }
-    @PutMapping("/feed") public PortfolioService.State feed(@RequestBody FeedCommand command){
-        service.setFeed(command.running(),command.volatility());return service.snapshot();
+    @PutMapping("/feed") public PortfolioService.State feed(@RequestBody FeedCommand command, @RequestParam(defaultValue="true") boolean includeTransactions){
+        service.setFeed(command.running(),command.volatility());return service.snapshot(includeTransactions);
     }
-    @PostMapping("/reset") public PortfolioService.State reset(@RequestHeader(value="X-Confirm-Reset",required=false) String confirmation){
+    @PostMapping("/reset") public PortfolioService.State reset(@RequestHeader(value="X-Confirm-Reset",required=false) String confirmation, @RequestParam(defaultValue="true") boolean includeTransactions){
         if(!"RESET-DEMO".equals(confirmation))throw new IllegalArgumentException("Explicit demo reset confirmation required");
-        service.reset();return service.snapshot();
+        service.reset();return service.snapshot(includeTransactions);
     }
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<Map<String,String>> malformedRequest() {

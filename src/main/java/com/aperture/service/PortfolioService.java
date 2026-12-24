@@ -78,12 +78,14 @@ public class PortfolioService implements ApplicationRunner {
         return Math.addExact(cash,Objects.requireNonNull(invested));
     }
     @Transactional
-    public State snapshot() {
+    public State snapshot() { return snapshot(true); }
+    @Transactional
+    public State snapshot(boolean includeTransactions) {
         Account a=account();
         List<Snapshot> history=db.query("SELECT observed_at,equity FROM equity_snapshot ORDER BY tick",(rs,i)->new Snapshot(rs.getLong(1),rs.getLong(2)));
         List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
-                db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade),history,returns);
+                includeTransactions?db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
     }
     /** Descending keyset pagination avoids unbounded reads and OFFSET under new fills. */
     @Transactional(readOnly=true)
@@ -197,7 +199,7 @@ public class PortfolioService implements ApplicationRunner {
     }
     @Transactional
     public Risk risk(){
-        State s=snapshot();
+        State s=snapshot(false);
         long exposure=0,cost=0,max=0;
         Map<String,Long> sectors=new TreeMap<>();
         var instruments=Instrument.UNIVERSE.stream().collect(Collectors.toMap(Instrument::symbol,i->i));
