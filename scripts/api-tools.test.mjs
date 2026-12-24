@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ledgerPath,ledgerCsv,scenarioBody} from '../src/main/resources/static/api-tools.js';
+import {ledgerPath,ledgerCsv,scenarioBody,projectionPath} from '../src/main/resources/static/api-tools.js';
 test('ledger query encodes filters and exclusive cursor',()=>{
  const query=new URL(ledgerPath({symbol:'AAPL',side:'sell',beforeSeq:42}), 'https://example.test');
  assert.equal(query.searchParams.get('symbol'),'AAPL');
@@ -18,4 +18,12 @@ test('percent scenario converts to bps, omits blanks and rejects invalid values'
  assert.throws(()=>scenarioBody(101));
  assert.throws(()=>scenarioBody('oops'));
  assert.throws(()=>scenarioBody(1.234));
+});
+
+test('projection query validates bounded integer settings',()=>{
+ const query=new URL(projectionPath({horizonTicks:'30',paths:'10000',seed:'0'}),'https://example.test');
+ assert.equal(query.pathname,'/risk/projection');
+ assert.deepEqual(Object.fromEntries(query.searchParams),{horizonTicks:'30',paths:'10000',seed:'0'});
+ for(const bad of [{horizonTicks:0},{horizonTicks:31},{paths:99},{paths:10001},{paths:100.5},{seed:''},{seed:-1},{seed:2147483648}])
+  assert.throws(()=>projectionPath(bad));
 });

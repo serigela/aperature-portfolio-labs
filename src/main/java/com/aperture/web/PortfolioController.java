@@ -2,6 +2,7 @@ package com.aperture.web;
 
 import com.aperture.domain.Instrument;
 import com.aperture.service.PortfolioService;
+import com.aperture.service.RiskProjectionService;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -13,7 +14,10 @@ import java.util.Map;
 @RequestMapping("/api")
 public class PortfolioController {
     private final PortfolioService service;
-    public PortfolioController(PortfolioService service){this.service=service;}
+    private final RiskProjectionService projections;
+    public PortfolioController(PortfolioService service, RiskProjectionService projections){
+        this.service=service;this.projections=projections;
+    }
     public record FeedCommand(Boolean running, Double volatility){}
     @GetMapping("/instruments") public List<Instrument> instruments(){return Instrument.UNIVERSE;}
     @GetMapping("/portfolio") public PortfolioService.State portfolio(@RequestParam(defaultValue="true") boolean includeTransactions){return service.snapshot(includeTransactions);}
@@ -25,6 +29,12 @@ public class PortfolioController {
     }
     @GetMapping("/audit") public PortfolioService.Audit audit(){return service.reconcile();}
     @GetMapping("/risk") public PortfolioService.Risk risk(){return service.risk();}
+    @GetMapping("/risk/projection") public RiskProjectionService.Projection projection(
+        @RequestParam(defaultValue="10") int horizonTicks,
+        @RequestParam(defaultValue="2000") int paths,
+        @RequestParam(defaultValue="42") int seed) {
+        return projections.project(horizonTicks,paths,seed);
+    }
     public record StressCommand(int defaultBps, Map<String,Integer> sectorShocks){}
     @PostMapping("/risk/stress") public com.aperture.domain.StressScenario.Result stress(@RequestBody StressCommand command){
         return service.stress(command.defaultBps(),command.sectorShocks());
