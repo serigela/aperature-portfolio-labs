@@ -17,6 +17,12 @@ public class PortfolioController {
     public record FeedCommand(Boolean running, Double volatility){}
     @GetMapping("/instruments") public List<Instrument> instruments(){return Instrument.UNIVERSE;}
     @GetMapping("/portfolio") public PortfolioService.State portfolio(){return service.snapshot();}
+    @GetMapping("/ledger") public PortfolioService.LedgerPage ledger(
+        @RequestParam(required=false) Long beforeSeq, @RequestParam(defaultValue="50") int limit,
+        @RequestParam(required=false) String symbol,
+        @RequestParam(required=false) com.aperture.domain.PortfolioMath.Side side) {
+        return service.ledger(beforeSeq,limit,symbol,side);
+    }
     @GetMapping("/audit") public PortfolioService.Audit audit(){return service.reconcile();}
     @GetMapping("/risk") public PortfolioService.Risk risk(){return service.risk();}
     @PostMapping("/orders") public ResponseEntity<PortfolioService.Transaction> order(@RequestBody PortfolioService.Order request){
