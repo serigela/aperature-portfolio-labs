@@ -1,1 +1,1 @@
-{"name":"aperture-portfolio-lab","private":true,"type":"module","scripts":{"test":"node --test scripts/analytics.test.mjs","check":"node --check src/main/resources/static/app.js"}}
+{"name":"aperture-portfolio-lab","private":true,"type":"module","scripts":{"test":"node --test scripts/*.test.mjs","check":"node --check src/main/resources/static/app.js && node --check src/main/resources/static/api-tools.js"}}

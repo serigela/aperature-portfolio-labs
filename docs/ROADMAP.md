@@ -16,7 +16,7 @@
 | P1 | Authentication and tenancy | Account derived from authenticated identity, isolation tests and authorization |
 | P1 | Reconciliation scheduling | Periodic checks, alert on discrepancies; no mutation during replay |
 | P1 | Quotes via SSE | Clients reconnect without missed sequence awareness |
-| P1 | Ledger pagination | API implemented; migrate existing dashboard to cursor reads and bounded snapshot |
+| P1 | Ledger pagination | API and dashboard implemented; compact snapshot polling, filtered cursors and loaded-row CSV |
 | P2 | Kafka transactional outbox | DB commit creates event; consumer deduplicates |
 | P2 | Observability | Structured request IDs, traces, latency and rejection metrics |
 | P2 | Portfolio risk service | Separate asynchronous read model, defined model assumptions and confidence intervals |

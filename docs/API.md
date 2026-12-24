@@ -45,3 +45,6 @@ POST /api/risk/stress with JSON:
 ```
 
 The named held sector receives its override; other exposures use the default. 100 basis points = one percentage point. Allowed shocks range from −10,000 through +10,000 basis points. Cash is unchanged. The response contains equityBefore, equityAfter, pnl and sectorPnl in integer cents. This is a read-only what-if calculation, not an actual trade or forecast.
+
+### Compact portfolio snapshots
+Pass `includeTransactions=false` on GET /api/portfolio, PUT /api/feed, or POST /api/reset to omit ledger rows from the response. Default behavior remains compatible. The terminal now uses compact snapshots and separately requests `/api/ledger` pages. CSV downloads contain the currently loaded filtered rows; load older pages before exporting if needed.
