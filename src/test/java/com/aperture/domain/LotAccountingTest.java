@@ -62,4 +62,33 @@ class LotAccountingTest {
         assertEquals(0,r.averageCost().totalPnl());
         assertTrue(r.rows().isEmpty());
     }
+    @Test void seededTradeSequencesConserveCashInventoryAndProfitAcrossPolicies() {
+        // Generate only valid long-only trades; maintain an independent cash/inventory oracle.
+        var random=new Random(2027);
+        var fills=new ArrayList<LotAccounting.Execution>();
+        var held=new TreeMap<String,Long>(Map.of("A",0L,"B",0L,"C",0L));
+        var marks=Map.of("A",175L,"B",250L,"C",300L);
+        long cash=PortfolioMath.STARTING_CASH;
+        for(int i=1;i<=200;i++) {
+            String symbol=List.of("A","B","C").get(random.nextInt(3));
+            long qty=1+random.nextInt(5),price=100+random.nextInt(400);
+            boolean selling=held.get(symbol)>0 && random.nextBoolean();
+            if(selling)qty=Math.min(qty,held.get(symbol));
+            long direction=selling?-1:1;
+            held.put(symbol,held.get(symbol)+direction*qty);
+            cash-=direction*qty*price;
+            fills.add(trade(i,symbol,selling?sell:buy,qty,price));
+            var r=LotAccounting.compare(fills,marks);
+            long equity=cash+held.entrySet().stream().mapToLong(e->e.getValue()*marks.get(e.getKey())).sum();
+            assertEquals(cash,r.cash());
+            assertEquals(equity,r.equity());
+            assertEquals(equity-PortfolioMath.STARTING_CASH,r.fifo().totalPnl());
+            assertEquals(r.fifo().totalPnl(),r.averageCost().totalPnl());
+            for(var row:r.rows()) {
+                assertEquals(held.get(row.symbol()).longValue(),row.quantity());
+                assertEquals(row.quantity(),row.openLots().stream().mapToLong(LotAccounting.Lot::quantity).sum());
+                assertEquals(row.fifo().basis(),row.openLots().stream().mapToLong(lot->lot.quantity()*lot.price()).sum());
+            }
+        }
+    }
 }
