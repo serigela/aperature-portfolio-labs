@@ -3,6 +3,7 @@ package com.aperture.web;
 import com.aperture.domain.Instrument;
 import com.aperture.service.PortfolioService;
 import com.aperture.service.RiskProjectionService;
+import com.aperture.service.AccountingComparisonService;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -15,8 +16,9 @@ import java.util.Map;
 public class PortfolioController {
     private final PortfolioService service;
     private final RiskProjectionService projections;
-    public PortfolioController(PortfolioService service, RiskProjectionService projections){
-        this.service=service;this.projections=projections;
+    private final AccountingComparisonService accounting;
+    public PortfolioController(PortfolioService service, RiskProjectionService projections, AccountingComparisonService accounting){
+        this.service=service;this.projections=projections;this.accounting=accounting;
     }
     public record FeedCommand(Boolean running, Double volatility){}
     @GetMapping("/instruments") public List<Instrument> instruments(){return Instrument.UNIVERSE;}
@@ -27,6 +29,7 @@ public class PortfolioController {
         @RequestParam(required=false) com.aperture.domain.PortfolioMath.Side side) {
         return service.ledger(beforeSeq,limit,symbol,side);
     }
+    @GetMapping("/accounting/comparison") public AccountingComparisonService.Comparison accounting(){return accounting.compare();}
     @GetMapping("/audit") public PortfolioService.Audit audit(){return service.reconcile();}
     @GetMapping("/risk") public PortfolioService.Risk risk(){return service.risk();}
     @GetMapping("/risk/projection") public RiskProjectionService.Projection projection(
