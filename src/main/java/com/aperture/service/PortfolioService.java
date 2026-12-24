@@ -167,8 +167,17 @@ public class PortfolioService implements ApplicationRunner {
         Map<String,Position> replay=new TreeMap<>();
         var mismatches=new ArrayList<String>();
         long cash=PortfolioMath.STARTING_CASH,realized=0;
+        long expectedSeq=1;
         for(var t:ledger){
-            var fill=PortfolioMath.execute(cash,replay.getOrDefault(t.symbol,new Position(0,0)),t.side,t.qty,t.price);
+            if(t.seq()!=expectedSeq) mismatches.add("Sequence gap: expected "+expectedSeq+", found "+t.seq());
+            expectedSeq=t.seq()+1;
+            PortfolioMath.Fill fill;
+            try {
+                fill=PortfolioMath.execute(cash,replay.getOrDefault(t.symbol,new Position(0,0)),t.side,t.qty,t.price);
+            } catch(IllegalArgumentException | ArithmeticException ex) {
+                mismatches.add("Invalid ledger fill "+t.id+": "+ex.getMessage());
+                return new Audit(false,cash,a.cash,realized,a.realized,ledger.size(),List.copyOf(mismatches));
+            }
             cash=fill.cash();realized=Math.addExact(realized,fill.realized());
             if(fill.position().qty()==0)replay.remove(t.symbol);else replay.put(t.symbol,fill.position());
             if(fill.total()!=t.total || fill.realized()!=t.realized)mismatches.add("Fill "+t.id+" differs from replay");
@@ -177,6 +186,7 @@ public class PortfolioService implements ApplicationRunner {
         if(realized!=a.realized)mismatches.add("Realized P&L differs from ledger replay");
         if(!replay.equals(positions()))mismatches.add("Positions differ from ledger replay");
         if(ledger.size()!=a.seq)mismatches.add("Sequence count differs from ledger length");
+        if(expectedSeq-1!=a.seq)mismatches.add("Last ledger sequence differs from account sequence");
         return new Audit(mismatches.isEmpty(),cash,a.cash,realized,a.realized,ledger.size(),mismatches);
     }
     @Transactional
