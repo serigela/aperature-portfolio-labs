@@ -20,6 +20,7 @@ class PostgresIntegrationTest {
     @Autowired PortfolioService service;
     @Autowired JdbcTemplate db;
     @Autowired RiskProjectionService projections;
+    @Autowired AccountingComparisonService accounting;
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
         assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
@@ -44,6 +45,20 @@ class PostgresIntegrationTest {
         assertEquals(20,projection.asOfTick());
         assertEquals(20,projection.distribution().observations());
         assertEquals(projection,projections.project(3,500,21));
+        assertEquals(before,service.snapshot());
+        assertTrue(service.reconcile().reconciled());
+    }
+    @Test void lotReplayMatchesMaterializedPostgresBalances() {
+        service.reset();
+        service.execute(new PortfolioService.Order("fifo-pg-buy","AAPL",Side.buy,5,null));
+        service.execute(new PortfolioService.Order("fifo-pg-sell","AAPL",Side.sell,2,null));
+        var before=service.snapshot();
+        var comparison=accounting.compare();
+        assertTrue(comparison.balancesMatch());
+        assertEquals(before.seq(),comparison.asOfSeq());
+        assertEquals(before.cash(),comparison.accounting().cash());
+        assertEquals(before.realized(),comparison.accounting().averageCost().realized());
+        assertEquals(comparison.accounting().fifo().totalPnl(),comparison.accounting().averageCost().totalPnl());
         assertEquals(before,service.snapshot());
         assertTrue(service.reconcile().reconciled());
     }
