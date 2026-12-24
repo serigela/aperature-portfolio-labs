@@ -1,0 +1,9 @@
+/target/
+/data/
+/node_modules/
+.env
+*.log
+*.class
+.idea/
+.vscode/
+.DS_Store

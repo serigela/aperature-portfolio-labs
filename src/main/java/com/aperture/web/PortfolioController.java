@@ -1,0 +1,39 @@
+package com.aperture.web;
+
+import com.aperture.domain.Instrument;
+import com.aperture.service.PortfolioService;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api")
+public class PortfolioController {
+    private final PortfolioService service;
+    public PortfolioController(PortfolioService service){this.service=service;}
+    public record FeedCommand(Boolean running, Double volatility){}
+    @GetMapping("/instruments") public List<Instrument> instruments(){return Instrument.UNIVERSE;}
+    @GetMapping("/portfolio") public PortfolioService.State portfolio(){return service.snapshot();}
+    @GetMapping("/audit") public PortfolioService.Audit audit(){return service.reconcile();}
+    @GetMapping("/risk") public PortfolioService.Risk risk(){return service.risk();}
+    @PostMapping("/orders") public ResponseEntity<PortfolioService.Transaction> order(@RequestBody PortfolioService.Order request){
+        return ResponseEntity.ok(service.execute(request));
+    }
+    @PutMapping("/feed") public PortfolioService.State feed(@RequestBody FeedCommand command){
+        service.setFeed(command.running(),command.volatility());return service.snapshot();
+    }
+    @PostMapping("/reset") public PortfolioService.State reset(@RequestHeader(value="X-Confirm-Reset",required=false) String confirmation){
+        if(!"RESET-DEMO".equals(confirmation))throw new IllegalArgumentException("Explicit demo reset confirmation required");
+        service.reset();return service.snapshot();
+    }
+    @ExceptionHandler(IllegalArgumentException.class) public ResponseEntity<Map<String,String>> badOrder(IllegalArgumentException ex){
+        return ResponseEntity.badRequest().body(Map.of("error",ex.getMessage()==null?"Invalid request":ex.getMessage()));
+    }
+    @ExceptionHandler(PortfolioService.OrderConflict.class) public ResponseEntity<Map<String,String>> conflict(PortfolioService.OrderConflict ex){
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error",ex.getMessage()));
+    }
+    @ExceptionHandler(ArithmeticException.class) public ResponseEntity<Map<String,String>> overflow(){
+        return ResponseEntity.badRequest().body(Map.of("error","Transaction exceeds accounting limits"));
+    }
+}

@@ -1,0 +1,55 @@
+# Learn the project as an engineering intern
+
+## Lab 1 — Read the code in order
+
+Start with PortfolioMath, then service.execute, then controller.order, then the browser order submit handler. Explain each layer's responsibility in your own words. Locate the exact point at which a database transaction begins and why the account row is locked.
+
+## Lab 2 — Verify the accounting by hand
+
+Pause the market. Write down account equity, cash and two position values. Buy 2 shares of an asset; recompute equity and average basis. Sell one; calculate released basis and realized P&L. Verify the result against the ledger and run reconciliation.
+
+## Lab 3 — Reproduce retries
+
+Run the same curl order twice with the same ID. Compare cash and ledger length. Reuse the ID with a different quantity and confirm HTTP 409. Explain why a new random ID on every network retry is unsafe. Then run the concurrent retry test and identify what prevents duplicate debits.
+
+## Lab 4 — Simulate a failure
+
+Submit a buy that would exceed available cash and a sell exceeding your shares. Both should fail with a useful response. Compare the before/after state and show that the ledger does not change. Review the rollback test.
+
+## Lab 5 — Understand risk
+
+Start the simulated feed, then compare tick volatility in normal and high-volatility modes. Observe drawdown and 95% empirical VaR; do not interpret them as forecasts. Change concentration via a paper trade. Apply a 10% stress shock and manually calculate the expected equity.
+
+## Lab 6 — Query the database
+
+Use a local database SQL client with the appropriate H2 or PostgreSQL connection. Practice queries:
+
+```sql
+SELECT symbol, SUM(CASE WHEN side='buy' THEN qty ELSE -qty END) AS net_shares
+FROM trade_fill GROUP BY symbol ORDER BY symbol;
+
+SELECT p.symbol,p.qty,p.cost,q.price,p.qty*q.price AS marked_value,
+       p.qty*q.price-p.cost AS unrealized
+FROM portfolio_position p JOIN quote q ON p.symbol=q.symbol;
+
+SELECT SUM(realized) AS realized_gain FROM trade_fill;
+```
+
+The first query should reconcile against position quantities (a fully closed instrument appears as zero net shares, but no portfolio_position row).
+
+## Lab 7 — Design the extension
+
+Propose a Kafka topic design for OrderAccepted, TradeFilled and QuoteUpdated. Specify partition key, event ID, schema evolution, duplicate handling and how the database and event publication stay consistent. Explain the transactional outbox pattern. Sketch an authenticated multi-account data model. Do not claim these planned components already exist.
+
+## Interview preparation
+
+- Why use integer cents?
+- What happens if two orders compete for the same cash?
+- Why are idempotency keys not the same as database transactions?
+- How do you ensure a user cannot purchase at an outdated display price?
+- What is the difference between unrealized and realized profit?
+- How would you scale risk analytics independent of trade execution?
+- How would you verify that replay produces the same materialized positions?
+- Why is a 95% VaR value based on synthetic ticks not a real-world risk forecast?
+
+Aim to be able to explain and modify the code yourself before listing this project on your résumé. Be transparent about AI-assisted development.

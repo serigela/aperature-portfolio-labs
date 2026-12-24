@@ -1,1 +1,114 @@
-# aperature-portfolio-labs
+# Aperture Portfolio Lab
+
+**A database-backed financial engineering simulator** · Java 21 · Spring Boot · SQL · JavaScript
+
+Aperture is a personal learning project for exploring how portfolio management systems calculate balances, process orders, simulate market events, and maintain an auditable ledger. It uses synthetic prices and fictional funds, with no real brokerage connection or client data. It is not affiliated with UBS or any financial institution.
+
+## What you can do
+
+- Open a seeded paper account with $100,000 of starting capital and diversified sample positions.
+- Buy and sell whole shares in eight simulated instruments. The server validates cash, inventory, quote freshness and duplicate request IDs.
+- See realized/unrealized P&L, average cost basis, marked-to-market equity, sector allocation and position weights.
+- Pause or resume the quote feed; change synthetic volatility; run what-if stress analysis.
+- Explore historical per-tick volatility, drawdown and empirical 95% historical VaR.
+- Export the execution log to CSV and run a server-side ledger reconciliation.
+- Inspect health and metrics through Spring Boot Actuator.
+- Learn from the in-app engineering guide, architecture documentation, tests, and hands-on engineering labs.
+
+## Quick start (Java 21 + Maven 3.9+)
+
+```bash
+git clone https://github.com/serigela/aperature-portfolio-labs.git
+cd aperature-portfolio-labs
+mvn spring-boot:run
+```
+
+Open **http://127.0.0.1:8080**. H2 creates a local file database under `data/`. Refreshing the browser or restarting the application preserves positions and trades. The application binds to loopback by default. No credentials or market API keys are needed.
+
+To run the PostgreSQL configuration:
+
+```bash
+cp .env.example .env
+# Replace POSTGRES_PASSWORD with a unique local password in .env
+docker compose up --build
+```
+
+Open **http://127.0.0.1:8080**. Database files remain in the named Docker volume across restarts. `docker compose down` stops the containers without deleting the database. Do not expose this educational single-user service on a public network.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Browser terminal"] -->|HTTP JSON| API["REST controller"]
+    API --> SVC["Portfolio service"]
+    FEED["Scheduled synthetic feed"] --> SVC
+    SVC --> MATH["Pure accounting and risk logic"]
+    SVC -->|JDBC / ACID| DB[("H2 or PostgreSQL")]
+    DB --> LEDGER["Execution ledger"]
+    DB --> STATE["Cash, positions, quotes"]
+    DB --> HIST["Equity snapshots"]
+    SVC --> AUDIT["Ledger replay / reconciliation"]
+    API --> UI
+```
+
+The front end is a responsive static JavaScript UI served by Spring Boot. The database is authoritative; the client never authorizes trades or determines their execution price. The backend locks the singleton account row to serialize state changes, uses integer USD cents, and commits cash, positions and the immutable-by-API execution ledger in the same transaction. Duplicate request IDs return the original fill instead of charging twice.
+
+| Component | Responsibility |
+|---|---|
+| `PortfolioController` | REST endpoints, JSON responses and error mapping |
+| `PortfolioService` | Transaction boundaries, SQL persistence, simulation, idempotency and reconciliation |
+| `PortfolioMath` | Pure average-cost accounting, equity, volatility, drawdown and historical VaR |
+| `MarketFeed` | Scheduled synthetic correlated random walk |
+| `schema.sql` | Constraints, keyed ledger, positions, cash and equity history |
+| `app.js` | Dashboard, order ticket, poll loop, controls and error handling |
+| `analytics.js` | Read-only presentation calculations |
+| `.github/workflows/ci.yml` | Maven and Node test pipeline |
+
+## REST API at a glance
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/instruments` | Synthetic instrument metadata |
+| GET | `/api/portfolio` | Consistent cash, holdings, quotes, fills, returns and snapshots |
+| POST | `/api/orders` | Submit idempotent paper order |
+| GET | `/api/risk` | Server-computed risk metrics and exposures |
+| GET | `/api/audit` | Replay ledger against materialized balances |
+| PUT | `/api/feed` | Change simulation running state or volatility |
+| POST | `/api/reset` | Explicit destructive **demo** reset |
+| GET | `/actuator/health` | Service health |
+| GET | `/actuator/metrics` | Runtime metrics names |
+
+Example: submit two shares of a simulated asset (money values are cents).
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"id":"demo-buy-001","symbol":"AAPL","side":"buy","qty":2}'
+curl http://127.0.0.1:8080/api/audit
+```
+
+Retry the same order ID and payload; the same execution is returned. Reusing an ID for a different symbol/side/quantity returns HTTP 409. Include `expectedPrice` in cents to reject a stale quote.
+
+## Test and build
+
+```bash
+mvn verify
+npm test
+npm run check
+mvn package
+java -jar target/portfolio-lab-1.0.0.jar
+```
+
+Backend tests cover partial exits, money precision, balance invariants, idempotency, insufficient funds, overselling, stale quotes, concurrent duplicate requests, ledger replay, feed controls and HTTP responses. Frontend tests cover accounting display and risk analytics.
+
+For a deeper walkthrough:
+- [Architecture and data model](docs/ARCHITECTURE.md)
+- [API contract and failure modes](docs/API.md)
+- [Financial math](docs/FINANCIAL_MATH.md)
+- [Security and deployment boundaries](docs/SECURITY.md)
+- [Hands-on study labs](docs/ENGINEERING_LABS.md)
+- [Roadmap and engineering decisions](docs/ROADMAP.md)
+
+## Scope and limitations
+
+This is an educational single-account simulator, not investment advice, a real brokerage, or production-ready banking infrastructure. The quote feed is synthetic and not predictive. No dividends, bid/ask spreads, fees, settlement, tax accounting, short selling, margin, or corporate actions are modeled. The ledger is append-only through normal order APIs, but an intentionally destructive demo reset exists. Equity history is bounded to approximately 300 observations; risk metrics are unannualized and based on the retained sample. Authentication, multi-user tenancy, immutable external audit storage, market feeds, and operational hardening are future work. The UI's existing static demonstration is separate from this full-stack repository.

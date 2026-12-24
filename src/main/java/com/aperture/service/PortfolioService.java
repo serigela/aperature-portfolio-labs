@@ -1,0 +1,179 @@
+package com.aperture.service;
+
+import com.aperture.domain.Instrument;
+import com.aperture.domain.PortfolioMath;
+import com.aperture.domain.PortfolioMath.Position;
+import com.aperture.domain.PortfolioMath.Side;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
+
+@Service
+public class PortfolioService implements ApplicationRunner {
+    private final JdbcTemplate db;
+    public PortfolioService(JdbcTemplate db) { this.db = db; }
+
+    public record Account(long cash, long realized, long seq, long tick, boolean running, double volatility) {}
+    public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
+    public record Transaction(String id, String symbol, long qty, long price, Side side, long time, long realized, long total, String status, long seq) {}
+    public record Snapshot(long time, long value) {}
+    public record State(long cash, long realized, long seq, long tick, boolean running, double volatility,
+                        Map<String,Position> positions, Map<String,Long> quotes, Map<String,Long> previous,
+                        List<Transaction> transactions, List<Snapshot> history, List<Double> returns) {}
+    public record Audit(boolean reconciled,long ledgerCash,long storedCash,long ledgerRealized,long storedRealized,long fillCount,List<String> discrepancies) {}
+    public record Risk(long equity, long exposure, long unrealized, long realized, double cashWeight,
+                       double largestPositionWeight, double tickVolatility, double maxDrawdown,
+                       double historicalVar95, long observations, Map<String,Long> sectorExposure) {}
+    public static class OrderConflict extends RuntimeException { public OrderConflict(String msg) { super(msg); } }
+
+    @Override @Transactional
+    public void run(ApplicationArguments args) {
+        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account", Integer.class)) == 0) seed();
+    }
+    private void seed() {
+        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account", Integer.class)) == 0)
+            db.update("INSERT INTO account VALUES (1,?,0,0,0,TRUE,1.0)", PortfolioMath.STARTING_CASH);
+        else db.update("UPDATE account SET cash=?,realized=0,seq=0,tick=0,running=TRUE,volatility=1.0 WHERE id=1",PortfolioMath.STARTING_CASH);
+        for (Instrument a:Instrument.UNIVERSE)
+            db.update("INSERT INTO quote VALUES (?,?,?)",a.symbol(),a.initialPrice(),Math.round(a.initialPrice()*.99));
+        long[][] seeds={{60,17800},{40,39900},{110,11900},{40,21800},{25,54800},{25,23500}};
+        long cash=PortfolioMath.STARTING_CASH, time=System.currentTimeMillis()-7*86400000L;
+        for (int i=0;i<seeds.length;i++) {
+            String symbol=Instrument.UNIVERSE.get(i).symbol();long qty=seeds[i][0],price=seeds[i][1],total=qty*price;
+            db.update("INSERT INTO portfolio_position VALUES (?,?,?)",symbol,qty,total);
+            db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)","seed-"+symbol,i+1,symbol,"buy",qty,price,total,0,time);
+            cash-=total;
+        }
+        db.update("UPDATE account SET cash=?,seq=? WHERE id=1",cash,seeds.length);
+        db.update("INSERT INTO equity_snapshot VALUES (0,?,?,0.0)",System.currentTimeMillis(), equity(cash));
+    }
+    private Account account() {
+        // Every reader/writer uses one database mutex. A snapshot cannot observe half an execution.
+        return db.queryForObject("SELECT cash,realized,seq,tick,running,volatility FROM account WHERE id=1 FOR UPDATE",
+            (rs,i)->new Account(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getLong(4),rs.getBoolean(5),rs.getDouble(6)));
+    }
+    private Map<String,Long> quotes(String column) {
+        // Column is called only with constants from this class.
+        Map<String,Long> result = new LinkedHashMap<>();
+        db.query("SELECT symbol,"+column+" FROM quote ORDER BY symbol",rs->{result.put(rs.getString(1),rs.getLong(2));});
+        return result;
+    }
+    private Map<String,Position> positions() {
+        Map<String,Position> result = new LinkedHashMap<>();
+        db.query("SELECT symbol,qty,cost FROM portfolio_position ORDER BY symbol",rs->{result.put(rs.getString(1),new Position(rs.getLong(2),rs.getLong(3)));});
+        return result;
+    }
+    private Transaction mapTrade(java.sql.ResultSet rs,int i) throws java.sql.SQLException {
+        return new Transaction(rs.getString("request_id"),rs.getString("symbol"),rs.getLong("qty"),rs.getLong("price"),
+                Side.valueOf(rs.getString("side")),rs.getLong("executed_at"),rs.getLong("realized"),rs.getLong("total"),"FILLED",rs.getLong("seq"));
+    }
+    private long equity(long cash) {
+        Long invested=db.queryForObject("SELECT COALESCE(SUM(p.qty*q.price),0) FROM portfolio_position p JOIN quote q ON q.symbol=p.symbol",Long.class);
+        return Math.addExact(cash,Objects.requireNonNull(invested));
+    }
+    @Transactional
+    public State snapshot() {
+        Account a=account();
+        List<Snapshot> history=db.query("SELECT observed_at,equity FROM equity_snapshot ORDER BY tick",(rs,i)->new Snapshot(rs.getLong(1),rs.getLong(2)));
+        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
+        return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
+                db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade),history,returns);
+    }
+    @Transactional
+    public Transaction execute(Order order) {
+        if(order.id==null || !order.id.matches("[A-Za-z0-9_-]{1,80}") || order.symbol==null || order.side==null)
+            throw new IllegalArgumentException("Invalid order request");
+        Account a=account();
+        var existing=db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,order.id);
+        if(!existing.isEmpty()){
+            Transaction t=existing.getFirst();
+            if(!t.symbol.equals(order.symbol)||t.qty!=order.qty||t.side!=order.side)
+                throw new OrderConflict("Order ID is already used by a different order");
+            return t;
+        }
+        Long price=quotes("price").get(order.symbol);
+        if(price==null) throw new IllegalArgumentException("Unknown instrument");
+        if(order.expectedPrice!=null && order.expectedPrice.longValue()!=price)
+            throw new OrderConflict("Quote changed; refresh the ticket and retry");
+        Position old=positions().getOrDefault(order.symbol,new Position(0,0));
+        PortfolioMath.Fill fill=PortfolioMath.execute(a.cash,old,order.side,order.qty,price);
+        if(fill.position().qty()==0) db.update("DELETE FROM portfolio_position WHERE symbol=?",order.symbol);
+        else if(old.qty()==0) db.update("INSERT INTO portfolio_position VALUES (?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
+        else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
+        long seq=a.seq+1, time=System.currentTimeMillis();
+        db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),Math.addExact(a.realized,fill.realized()),seq);
+        db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
+        return new Transaction(order.id,order.symbol,order.qty,price,order.side,time,fill.realized(),fill.total(),"FILLED",seq);
+    }
+    @Transactional
+    public void tick() {
+        Account a=account();
+        if(!a.running)return;
+        long prior=equity(a.cash);
+        Map<String,Long> prices=quotes("price");
+        var rng=ThreadLocalRandom.current();
+        double common=(rng.nextDouble()-.5)*.006*a.volatility;
+        for(Instrument i:Instrument.UNIVERSE){
+            double move=common+(rng.nextDouble()-.5)*i.volatility()*.5*a.volatility;
+            long price=Math.max(1,Math.round(prices.get(i.symbol())*(1+move)));
+            db.update("UPDATE quote SET price=? WHERE symbol=?",price,i.symbol());
+        }
+        long current=equity(a.cash),tick=a.tick+1;
+        db.update("UPDATE account SET tick=? WHERE id=1",tick);
+        db.update("INSERT INTO equity_snapshot VALUES (?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
+        db.update("DELETE FROM equity_snapshot WHERE tick<?",Math.max(0,tick-299));
+    }
+    @Transactional
+    public void setFeed(Boolean running,Double volatility){
+        Account a=account();
+        double v=volatility==null?a.volatility:volatility;
+        if(v!=.5&&v!=1&&v!=3) throw new IllegalArgumentException("Volatility must be 0.5, 1 or 3");
+        db.update("UPDATE account SET running=?,volatility=? WHERE id=1",running==null?a.running:running,v);
+    }
+    @Transactional
+    public void reset(){
+        account();
+        db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
+        db.update("DELETE FROM quote");seed();
+    }
+    @Transactional
+    public Audit reconcile(){
+        Account a=account();
+        var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq",this::mapTrade);
+        Map<String,Position> replay=new TreeMap<>();
+        var mismatches=new ArrayList<String>();
+        long cash=PortfolioMath.STARTING_CASH,realized=0;
+        for(var t:ledger){
+            var fill=PortfolioMath.execute(cash,replay.getOrDefault(t.symbol,new Position(0,0)),t.side,t.qty,t.price);
+            cash=fill.cash();realized=Math.addExact(realized,fill.realized());
+            if(fill.position().qty()==0)replay.remove(t.symbol);else replay.put(t.symbol,fill.position());
+            if(fill.total()!=t.total || fill.realized()!=t.realized)mismatches.add("Fill "+t.id+" differs from replay");
+        }
+        if(cash!=a.cash)mismatches.add("Cash differs from ledger replay");
+        if(realized!=a.realized)mismatches.add("Realized P&L differs from ledger replay");
+        if(!replay.equals(positions()))mismatches.add("Positions differ from ledger replay");
+        if(ledger.size()!=a.seq)mismatches.add("Sequence count differs from ledger length");
+        return new Audit(mismatches.isEmpty(),cash,a.cash,realized,a.realized,ledger.size(),mismatches);
+    }
+    @Transactional
+    public Risk risk(){
+        State s=snapshot();
+        long exposure=0,cost=0,max=0;
+        Map<String,Long> sectors=new TreeMap<>();
+        var instruments=Instrument.UNIVERSE.stream().collect(Collectors.toMap(Instrument::symbol,i->i));
+        for(var e:s.positions.entrySet()){
+            long v=Math.multiplyExact(e.getValue().qty(),s.quotes.get(e.getKey()));
+            exposure=Math.addExact(exposure,v);cost=Math.addExact(cost,e.getValue().cost());max=Math.max(max,v);
+            sectors.merge(instruments.get(e.getKey()).sector(),v,Math::addExact);
+        }
+        long equity=Math.addExact(s.cash,exposure);
+        return new Risk(equity,exposure,exposure-cost,s.realized,s.cash/(double)equity,max/(double)equity,
+            PortfolioMath.sampleVolatility(s.returns),PortfolioMath.maxDrawdown(s.history.stream().map(Snapshot::value).toList()),
+            PortfolioMath.historicalVar(s.returns,.95),s.returns.size(),sectors);
+    }
+}

@@ -1,0 +1,33 @@
+# API contract
+
+All values representing USD are integer cents. All timestamps are epoch milliseconds. Shares are positive whole numbers up to 100,000 per order. An order consists of an ID (1–80 alphanumeric/underscore/hyphen characters), valid symbol, lowercase buy/sell, integer quantity, and optional expectedPrice in cents.
+
+## Orders
+
+```json
+{"id":"order-0a1","symbol":"AAPL","side":"buy","qty":2,"expectedPrice":19542}
+```
+
+A successful response includes id, symbol, qty, price, side, time, realized, total, status and sequence. Success is HTTP 200 for new or previously executed identical commands.
+
+| Condition | Response | Recovery |
+|---|---|---|
+| Unknown symbol, invalid qty, insufficient funds, overselling | 400 | Correct the request |
+| Expected price differs from current quote | 409 | Refresh ticket and explicitly retry |
+| Same order ID used for different economic request | 409 | Use a new ID only for a new intent |
+| Response lost after successful commit | Retry same ID | Server returns original fill |
+| DB/network unavailable | 5xx or transport error | Retry same ID after checking status |
+
+The optional expected price is not a limit order; it protects a displayed quote against staleness. Retry comparison uses symbol, side and quantity because expectedPrice is a transient quote precondition.
+
+## Portfolio
+
+GET /api/portfolio includes cash, realized, seq, tick, running, volatility, positions ({symbol: {qty,cost}}), quotes, previous (reference marks), transactions, history and returns. Server obtains the account lock during the read to assemble a consistent snapshot.
+
+GET /api/risk returns equity, exposure, unrealized, realized, cashWeight, largestPositionWeight, tickVolatility, maxDrawdown, historicalVar95, observations and sectorExposure. Fraction values are decimal ratios, e.g. 0.02 means 2%. VaR is empirical lower-tail loss over retained tick returns, not a daily dollar estimate.
+
+GET /api/audit returns reconciled, ledgerCash, storedCash, ledgerRealized, storedRealized, fillCount and discrepancies.
+
+PUT /api/feed accepts a partial body such as {"running":false} or {"volatility":3}. Supported volatility multipliers are 0.5, 1 and 3.
+
+POST /api/reset requires header X-Confirm-Reset: RESET-DEMO, and deletes all simulated ledger/position/history data and reseeds the paper account. No real assets are affected.
