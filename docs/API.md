@@ -31,3 +31,17 @@ GET /api/audit returns reconciled, ledgerCash, storedCash, ledgerRealized, store
 PUT /api/feed accepts a partial body such as {"running":false} or {"volatility":3}. Supported volatility multipliers are 0.5, 1 and 3.
 
 POST /api/reset requires header X-Confirm-Reset: RESET-DEMO, and deletes all simulated ledger/position/history data and reseeds the paper account. No real assets are affected.
+
+## Bounded ledger query
+
+GET /api/ledger?limit=50&beforeSeq=100&symbol=AAPL&side=buy returns {items,nextBeforeSeq}. The cursor is exclusive and results are ordered by sequence descending. Omit the cursor for the newest page, follow nextBeforeSeq until null. The limit is 1–200. Symbol and side filters are optional and must stay constant across pages. A new fill does not shift an existing older cursor; a demo reset invalidates cursors. The existing portfolio response still includes the complete ledger for backwards compatibility.
+
+## Stress scenario
+
+POST /api/risk/stress with JSON:
+
+```json
+{"defaultBps":-1000,"sectorShocks":{"Technology":-2000}}
+```
+
+The named held sector receives its override; other exposures use the default. 100 basis points = one percentage point. Allowed shocks range from −10,000 through +10,000 basis points. Cash is unchanged. The response contains equityBefore, equityAfter, pnl and sectorPnl in integer cents. This is a read-only what-if calculation, not an actual trade or forecast.

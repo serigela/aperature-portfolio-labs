@@ -89,6 +89,10 @@ curl http://127.0.0.1:8080/api/audit
 
 Retry the same order ID and payload; the same execution is returned. Reusing an ID for a different symbol/side/quantity returns HTTP 409. Include `expectedPrice` in cents to reject a stale quote.
 
+## Database migrations and bounded API reads
+
+Flyway owns schema versioning. See [migration guide](docs/DATABASE_MIGRATIONS.md). The ledger cursor endpoint and read-only sector stress endpoint are documented in the [API contract](docs/API.md). CI includes a PostgreSQL 16 service job in addition to the H2 suite.
+
 ## Test and build
 
 ```bash
