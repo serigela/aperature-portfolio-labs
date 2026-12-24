@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PostgresIntegrationTest {
     @Autowired PortfolioService service;
     @Autowired JdbcTemplate db;
+    @Autowired RiskProjectionService projections;
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
         assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
@@ -34,5 +35,16 @@ class PostgresIntegrationTest {
         assertEquals(before.seq()+1,service.snapshot().seq());
         assertTrue(service.reconcile().reconciled());
         assertEquals(1,service.ledger(null,50,"AAPL",Side.buy).items().stream().filter(t->t.id().equals("postgres-retry")).count());
+    }
+    @Test void bootstrapReadsPostgresSnapshotWithoutMutatingLedger() {
+        service.reset();
+        for (int i=0; i<20; i++) service.tick();
+        var before=service.snapshot();
+        var projection=projections.project(3,500,21);
+        assertEquals(20,projection.asOfTick());
+        assertEquals(20,projection.distribution().observations());
+        assertEquals(projection,projections.project(3,500,21));
+        assertEquals(before,service.snapshot());
+        assertTrue(service.reconcile().reconciled());
     }
 }
