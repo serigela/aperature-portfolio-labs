@@ -116,3 +116,6 @@ For a deeper walkthrough:
 ## Scope and limitations
 
 This is an educational single-account simulator, not investment advice, a real brokerage, or production-ready banking infrastructure. The quote feed is synthetic and not predictive. No dividends, bid/ask spreads, fees, settlement, tax accounting, short selling, margin, or corporate actions are modeled. The ledger is append-only through normal order APIs, but an intentionally destructive demo reset exists. Equity history is bounded to approximately 300 observations; risk metrics are unannualized and based on the retained sample. Authentication, multi-user tenancy, immutable external audit storage, market feeds, and operational hardening are future work. The UI's existing static demonstration is separate from this full-stack repository.
+
+### Advanced terminal workflow
+Use **Transactions** to filter the server-backed execution ledger and load older pages; export the loaded rows to CSV. In **Risk analytics**, enter a default percentage shock, optionally override held sectors, and run a server-calculated simulated scenario. Routine portfolio refreshes use compact API snapshots.
