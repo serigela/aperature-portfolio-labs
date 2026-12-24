@@ -11,12 +11,12 @@
 ## Backlog
 | Priority | Feature | Acceptance criteria |
 |---|---|---|
-| P0 | PostgreSQL integration test profile | CI runs the same order and retry scenarios with an isolated test database |
-| P0 | Flyway migrations | Versioned schema upgrades; existing data preserved |
+| P0 | PostgreSQL integration test profile | Implemented PostgreSQL service CI and concurrency/migration tests; verify CI |
+| P0 | Flyway migrations | Implemented V1 baseline and V2 index; review upgrades of customized databases |
 | P1 | Authentication and tenancy | Account derived from authenticated identity, isolation tests and authorization |
 | P1 | Reconciliation scheduling | Periodic checks, alert on discrepancies; no mutation during replay |
 | P1 | Quotes via SSE | Clients reconnect without missed sequence awareness |
-| P1 | Ledger pagination | Stable cursor, filters, efficient indexes, capped responses |
+| P1 | Ledger pagination | API implemented; migrate existing dashboard to cursor reads and bounded snapshot |
 | P2 | Kafka transactional outbox | DB commit creates event; consumer deduplicates |
 | P2 | Observability | Structured request IDs, traces, latency and rejection metrics |
 | P2 | Portfolio risk service | Separate asynchronous read model, defined model assumptions and confidence intervals |
