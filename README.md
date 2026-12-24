@@ -119,3 +119,7 @@ This is an educational single-account simulator, not investment advice, a real b
 
 ### Advanced terminal workflow
 Use **Transactions** to filter the server-backed execution ledger and load older pages; export the loaded rows to CSV. In **Risk analytics**, enter a default percentage shock, optionally override held sectors, and run a server-calculated simulated scenario. Routine portfolio refreshes use compact API snapshots.
+
+### Monte Carlo risk lab
+
+The Risk analytics page also includes a reproducible bootstrap projection. Select 1–30 simulation ticks, 100–10,000 paths, and a nonnegative seed. After at least 20 observations, the service resamples historical simulated account returns and reports the 5th, median and 95th percentile terminal returns, loss frequency, 95% VaR and expected shortfall. The computation is read-only, bounded, and releases the database transaction before sampling. These projections are educational, not forecasts or current-holdings estimates. See [financial math](docs/FINANCIAL_MATH.md) and [API contract](docs/API.md).

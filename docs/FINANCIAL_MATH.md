@@ -32,3 +32,17 @@ Binary floating-point cannot exactly represent every decimal cent. Integer cents
 ## Sector-specific stress
 
 Apply a basis-point shock to each sector mark, rounding the resulting value half-up to cents, then sum with unchanged cash. A default shock applies to sectors without an explicit override. For example, a $200 technology exposure with −10% loses $20; a $100 financial exposure with +5% gains $5. With $100 cash, total equity falls from $400 to $385. These shocks are scenarios, not estimated probabilities.
+
+## Bootstrap Monte Carlo projection
+
+For each simulated path, sample H retained observed account tick returns independently and uniformly with replacement. Compound the sampled returns: terminal return = product(1 + sampled return) − 1. Sort N terminal returns. The fifth, fiftieth and ninety-fifth percentiles use nearest ranks (ceil(p × N)); the median is the nearest-rank fiftieth percentile rather than an interpolated median.
+
+- Projected 95% VaR = max(0, −fifth percentile).
+- Projected 95% expected shortfall = max(0, −mean of the worst ceil(0.05 × N) paths). This finite-sample tail convention may include ties and rounds the tail count up.
+- Loss frequency = number of paths ending strictly below starting equity / N.
+
+For example, if all observed tick returns equal −2%, a five-tick path returns 0.98^5 − 1 ≈ −9.61%. Every simulated path has this same return; VaR and expected shortfall both equal 9.61%, with loss frequency 100%.
+
+Settings are bounded to 30 ticks and 10,000 paths (at most 300,000 draws per call). The service obtains a consistent historical sample and current equity inside a short database transaction, releases its lock, then performs the pure deterministic calculation. Seeded random sampling is reproducible for the same ordered input history and settings.
+
+**Model limitations:** simulated tick returns are not daily returns, are not annualized, and reflect past account holdings and cash that may differ from today's positions. Resampling assumes independent, identically distributed returns; it ignores autocorrelation, volatility regimes, liquidity, fat-tail behavior outside the observed sample, and changes to current holdings. No results should be interpreted as predictions or recommendations. 

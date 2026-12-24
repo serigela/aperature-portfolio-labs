@@ -48,3 +48,15 @@ The named held sector receives its override; other exposures use the default. 10
 
 ### Compact portfolio snapshots
 Pass `includeTransactions=false` on GET /api/portfolio, PUT /api/feed, or POST /api/reset to omit ledger rows from the response. Default behavior remains compatible. The terminal now uses compact snapshots and separately requests `/api/ledger` pages. CSV downloads contain the currently loaded filtered rows; load older pages before exporting if needed.
+
+## Bootstrap risk projection
+
+`GET /api/risk/projection?horizonTicks=10&paths=2000&seed=42`
+
+Parameters default to the values shown above. Horizon is 1–30 ticks, paths 100–10,000, and seed 0–2,147,483,647 inclusive (integers). At least 20 retained tick returns are required; invalid settings or insufficient sample return HTTP 400. Successful responses contain:
+
+- `asOfTick`: captured simulation tick, not a wall-clock timestamp.
+- `equityCents`: marked equity at capture, in integer USD cents.
+- `distribution`: horizonTicks, paths, seed, observations, p05, median, p95, probabilityLoss, var95, expectedShortfall95. Risk outputs are dimensionless fractions, not currency.
+
+The response reflects a single captured snapshot. Repeating the same settings on an unchanged sample produces an identical distribution; a new tick can change it. There is no order execution, balance modification, or persistence of scenario results. The model uses up to 300 historical synthetic account returns, not instrument predictions.
