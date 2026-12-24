@@ -190,6 +190,12 @@ public class PortfolioService implements ApplicationRunner {
         return new Audit(mismatches.isEmpty(),cash,a.cash,realized,a.realized,ledger.size(),mismatches);
     }
     @Transactional
+    public com.aperture.domain.StressScenario.Result stress(int defaultBps, Map<String,Integer> sectorShocks){
+        var r=risk();
+        return com.aperture.domain.StressScenario.calculate(Math.subtractExact(r.equity(),r.exposure()),
+            r.sectorExposure(),defaultBps,sectorShocks);
+    }
+    @Transactional
     public Risk risk(){
         State s=snapshot();
         long exposure=0,cost=0,max=0;

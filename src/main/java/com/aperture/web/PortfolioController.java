@@ -25,6 +25,10 @@ public class PortfolioController {
     }
     @GetMapping("/audit") public PortfolioService.Audit audit(){return service.reconcile();}
     @GetMapping("/risk") public PortfolioService.Risk risk(){return service.risk();}
+    public record StressCommand(int defaultBps, Map<String,Integer> sectorShocks){}
+    @PostMapping("/risk/stress") public com.aperture.domain.StressScenario.Result stress(@RequestBody StressCommand command){
+        return service.stress(command.defaultBps(),command.sectorShocks());
+    }
     @PostMapping("/orders") public ResponseEntity<PortfolioService.Transaction> order(@RequestBody PortfolioService.Order request){
         return ResponseEntity.ok(service.execute(request));
     }
