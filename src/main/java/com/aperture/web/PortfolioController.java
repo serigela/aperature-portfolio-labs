@@ -3,6 +3,8 @@ package com.aperture.web;
 import com.aperture.domain.Instrument;
 import com.aperture.service.PortfolioService;
 import org.springframework.http.*;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +28,10 @@ public class PortfolioController {
     @PostMapping("/reset") public PortfolioService.State reset(@RequestHeader(value="X-Confirm-Reset",required=false) String confirmation){
         if(!"RESET-DEMO".equals(confirmation))throw new IllegalArgumentException("Explicit demo reset confirmation required");
         service.reset();return service.snapshot();
+    }
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<Map<String,String>> malformedRequest() {
+        return ResponseEntity.badRequest().body(Map.of("error","Invalid request body or parameter"));
     }
     @ExceptionHandler(IllegalArgumentException.class) public ResponseEntity<Map<String,String>> badOrder(IllegalArgumentException ex){
         return ResponseEntity.badRequest().body(Map.of("error",ex.getMessage()==null?"Invalid request":ex.getMessage()));
