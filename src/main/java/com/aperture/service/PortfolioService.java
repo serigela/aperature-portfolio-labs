@@ -21,6 +21,7 @@ public class PortfolioService implements ApplicationRunner {
     public record Account(long cash, long realized, long seq, long tick, boolean running, double volatility) {}
     public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
     public record Transaction(String id, String symbol, long qty, long price, Side side, long time, long realized, long total, String status, long seq) {}
+    public record RiskSample(long tick, long equity, List<Double> returns) {}
     public record LedgerPage(List<Transaction> items, Long nextBeforeSeq) {}
     public record Snapshot(long time, long value) {}
     public record State(long cash, long realized, long seq, long tick, boolean running, double volatility,
@@ -86,6 +87,13 @@ public class PortfolioService implements ApplicationRunner {
         List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
                 includeTransactions?db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
+    }
+    /** Capture a consistent, bounded input sample; release the database lock before simulation. */
+    @Transactional
+    public RiskSample riskSample() {
+        Account a=account();
+        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
+        return new RiskSample(a.tick(),equity(a.cash()),List.copyOf(returns));
     }
     /** Descending keyset pagination avoids unbounded reads and OFFSET under new fills. */
     @Transactional(readOnly=true)
