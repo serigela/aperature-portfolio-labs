@@ -21,6 +21,7 @@ class PostgresIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired RiskProjectionService projections;
     @Autowired AccountingComparisonService accounting;
+    @Autowired PerformanceService performance;
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
         assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
@@ -61,5 +62,16 @@ class PostgresIntegrationTest {
         assertEquals(comparison.accounting().fifo().totalPnl(),comparison.accounting().averageCost().totalPnl());
         assertEquals(before,service.snapshot());
         assertTrue(service.reconcile().reconciled());
+    }
+    @Test void performanceReportMatchesPostgresMarkAndDoesNotWrite() {
+        service.reset();
+        for(int i=0;i<10;i++)service.tick();
+        var snapshot=service.snapshot();
+        var r=performance.report();
+        assertEquals(snapshot.tick(),r.asOfTick());
+        assertEquals(service.risk().equity(),r.equityCents());
+        assertEquals(10,r.returns().observations());
+        assertNotNull(r.windows().getFirst().cumulativeReturn());
+        assertEquals(snapshot,service.snapshot());
     }
 }
