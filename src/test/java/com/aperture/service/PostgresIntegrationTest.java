@@ -22,6 +22,7 @@ class PostgresIntegrationTest {
     @Autowired RiskProjectionService projections;
     @Autowired AccountingComparisonService accounting;
     @Autowired PerformanceService performance;
+    @Autowired OrderPreviewService previews;
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
         assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
@@ -73,5 +74,17 @@ class PostgresIntegrationTest {
         assertEquals(10,r.returns().observations());
         assertNotNull(r.windows().getFirst().cumulativeReturn());
         assertEquals(snapshot,service.snapshot());
+    }
+    @Test void orderPreviewMatchesPostgresFillAndDoesNotAppendLedger() {
+        service.reset();
+        var before=service.snapshot();
+        var p=previews.preview("AAPL",Side.sell,3);
+        assertTrue(p.result().eligible());
+        assertEquals(before,service.snapshot());
+        var fill=service.execute(new PortfolioService.Order("pg-preview-sell","AAPL",Side.sell,3,p.result().quoteCents()));
+        assertEquals(p.result().impact().realizedPnl(),fill.realized());
+        assertEquals(p.result().impact().cashAfter(),service.snapshot().cash());
+        assertEquals(before.seq()+1,service.snapshot().seq());
+        assertTrue(service.reconcile().reconciled());
     }
 }
