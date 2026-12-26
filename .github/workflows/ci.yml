@@ -20,6 +20,7 @@ jobs:
       - run: mvn -B verify
       - run: npm run check
       - run: npm test
+      - run: bash scripts/smoke-test.sh
       - uses: actions/upload-artifact@v4
         with:
           name: spring-boot-jar
