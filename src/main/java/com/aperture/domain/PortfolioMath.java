@@ -18,7 +18,7 @@ public final class PortfolioMath {
     public static Fill execute(long cash, Position position, Side side, long quantity, long price) {
         Objects.requireNonNull(position);
         Objects.requireNonNull(side);
-        if (quantity < 1 || quantity > 100_000 || price < 1) throw new IllegalArgumentException("Invalid quantity or price");
+        if (!OrderConstraints.validQuantity(quantity) || price < 1) throw new IllegalArgumentException("Invalid quantity or price");
         long total = Math.multiplyExact(quantity, price);
         if (side == Side.buy) {
             if (cash < total) throw new IllegalArgumentException("Insufficient simulated cash");
