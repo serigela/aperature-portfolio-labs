@@ -127,3 +127,7 @@ The Risk analytics page also includes a reproducible bootstrap projection. Selec
 ### Cost basis and lot accounting lab
 
 The **Cost basis & lots** workspace replays up to 25,000 executions in sequence, reconstructs first-in-first-out (FIFO) lots, and independently replays the authoritative average-cost policy. It displays per-symbol basis, realized and unrealized P&L, the remaining purchase lots, and aggregate balance checks. Both policies preserve total P&L; only cost attribution differs. Refresh after a trade or quote change. The FIFO view is read-only and does not change the execution policy, ledger, or balances. See the [worked examples](docs/FINANCIAL_MATH.md) and [API contract](docs/API.md).
+
+### Persistent limit orders
+
+The **Limit orders** workspace supports whole-share conditional buys and sells, cancellation, status and filtered history, and a separate reconciliation against recorded fills. Orders survive restarts, match in submission order on active synthetic ticks, and use the same exact-cent accounting path as market execution. Funds are not reserved, and an eligible order can be rejected if cash or inventory has changed. No actual brokerage or real exchange execution is involved.
