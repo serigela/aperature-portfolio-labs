@@ -186,6 +186,7 @@ public class PortfolioService implements ApplicationRunner {
         if(order.id==null || !order.id.matches("[A-Za-z0-9_-]{1,80}") || order.symbol==null || order.side==null)
             throw new IllegalArgumentException("Invalid order request");
         Account a=account();
+        if(limitOrders.find(order.id).isPresent())throw new OrderConflict("Order ID belongs to a limit order");
         var existing=db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,order.id);
         if(!existing.isEmpty()){
             Transaction t=existing.getFirst();
@@ -232,6 +233,23 @@ public class PortfolioService implements ApplicationRunner {
         db.update("INSERT INTO benchmark_tick (tick,benchmark_return) VALUES (?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
         db.update("DELETE FROM benchmark_tick WHERE tick<?",Math.max(0,tick-299));
         db.update("DELETE FROM equity_snapshot WHERE tick<?",Math.max(0,tick-299));
+        matchLimits();
+    }
+    /** FIFO submission order, evaluated at each active simulated tick. No funds are reserved. */
+    private void matchLimits(){
+        var marks=quotes("price");
+        for(var order:limitOrders.open()){
+            long mark=marks.get(order.symbol());
+            if(!LimitOrder.marketable(order.side(),mark,order.limitPrice()))continue;
+            Transaction fill;
+            try{
+                fill=executeLocked(new Order(order.id(),order.symbol(),order.side(),order.quantity(),mark),account());
+            }catch(IllegalArgumentException|ArithmeticException invalid){
+                limitOrders.finish(order.id(),LimitOrder.Status.REJECTED,null,"Insufficient funds/inventory or accounting limit");
+                continue;
+            }
+            limitOrders.finish(order.id(),LimitOrder.Status.FILLED,fill.seq(),null);
+        }
     }
     @Transactional
     public void setFeed(Boolean running,Double volatility){
@@ -243,6 +261,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public void reset(){
         account();
+        limitOrders.clear();
         db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
         db.update("DELETE FROM quote");seed();
     }
