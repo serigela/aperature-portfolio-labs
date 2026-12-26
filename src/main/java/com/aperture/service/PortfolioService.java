@@ -1,6 +1,7 @@
 package com.aperture.service;
 
 import com.aperture.domain.Instrument;
+import com.aperture.domain.LimitOrder;
 import com.aperture.domain.PortfolioMath;
 import com.aperture.domain.PortfolioMath.Position;
 import com.aperture.domain.PortfolioMath.Side;
@@ -16,7 +17,8 @@ import java.util.stream.Collectors;
 @Service
 public class PortfolioService implements ApplicationRunner {
     private final JdbcTemplate db;
-    public PortfolioService(JdbcTemplate db) { this.db = db; }
+    private final LimitOrderBook limitOrders;
+    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders) { this.db = db;this.limitOrders=limitOrders; }
 
     public record Account(long cash, long realized, long seq, long tick, boolean running, double volatility) {}
     public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
@@ -150,10 +152,49 @@ public class PortfolioService implements ApplicationRunner {
         return new LedgerPage(items,more?items.getLast().seq():null);
     }
     @Transactional
+    public com.aperture.domain.LimitOrderAudit.Result auditLimits(){
+        account();
+        var orders=limitOrders.all();
+        var fills=db.query("SELECT f.* FROM trade_fill f JOIN limit_order l ON f.request_id=l.request_id ORDER BY f.seq",this::mapTrade)
+            .stream().map(t->new com.aperture.domain.LimitOrderAudit.Fill(t.id(),t.seq(),t.symbol(),t.side(),t.qty(),t.price())).toList();
+        return com.aperture.domain.LimitOrderAudit.reconcile(orders,fills);
+    }
+    @Transactional
+    public LimitOrder.View placeLimit(LimitOrder.Request request){
+        Account a=account();
+        var prior=limitOrders.find(request.id());
+        if(prior.isPresent()){
+            if(!prior.get().matches(request))throw new OrderConflict("Order ID already used for a different limit order");
+            return prior.get();
+        }
+        if(!db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,request.id()).isEmpty())
+            throw new OrderConflict("Order ID already used for an execution");
+        if(limitOrders.openCount()>=LimitOrder.MAX_OPEN||limitOrders.count()>=LimitOrder.MAX_RETAINED)
+            throw new IllegalArgumentException("Limit order capacity reached");
+        return limitOrders.insert(request,a.tick());
+    }
+    @Transactional
+    public LimitOrder.Page limitPage(Long before,int limit,LimitOrder.Status status){
+        account();return limitOrders.page(before,limit,status);
+    }
+    @Transactional
+    public LimitOrder.View limitOrder(String id){
+        account();return limitOrders.find(id).orElseThrow(()->new IllegalArgumentException("Unknown limit order"));
+    }
+    @Transactional
+    public LimitOrder.View cancelLimit(String id){
+        account();
+        var order=limitOrders.find(id).orElseThrow(()->new IllegalArgumentException("Unknown limit order"));
+        if(order.status()==LimitOrder.Status.CANCELLED)return order;
+        if(order.status()!=LimitOrder.Status.OPEN)throw new OrderConflict("Only open limit orders can be cancelled");
+        return limitOrders.finish(id,LimitOrder.Status.CANCELLED,null,"Cancelled by user");
+    }
+    @Transactional
     public Transaction execute(Order order) {
         if(order.id==null || !order.id.matches("[A-Za-z0-9_-]{1,80}") || order.symbol==null || order.side==null)
             throw new IllegalArgumentException("Invalid order request");
         Account a=account();
+        if(limitOrders.find(order.id).isPresent())throw new OrderConflict("Order ID belongs to a limit order");
         var existing=db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,order.id);
         if(!existing.isEmpty()){
             Transaction t=existing.getFirst();
@@ -161,17 +202,21 @@ public class PortfolioService implements ApplicationRunner {
                 throw new OrderConflict("Order ID is already used by a different order");
             return t;
         }
+        return executeLocked(order,a);
+    }
+    private Transaction executeLocked(Order order,Account a){
         Long price=quotes("price").get(order.symbol);
         if(price==null) throw new IllegalArgumentException("Unknown instrument");
         if(order.expectedPrice!=null && order.expectedPrice.longValue()!=price)
             throw new OrderConflict("Quote changed; refresh the ticket and retry");
         Position old=positions().getOrDefault(order.symbol,new Position(0,0));
         PortfolioMath.Fill fill=PortfolioMath.execute(a.cash,old,order.side,order.qty,price);
+        long seq=Math.addExact(a.seq,1), time=System.currentTimeMillis();
+        long realized=Math.addExact(a.realized,fill.realized());
         if(fill.position().qty()==0) db.update("DELETE FROM portfolio_position WHERE symbol=?",order.symbol);
         else if(old.qty()==0) db.update("INSERT INTO portfolio_position VALUES (?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
         else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
-        long seq=a.seq+1, time=System.currentTimeMillis();
-        db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),Math.addExact(a.realized,fill.realized()),seq);
+        db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),realized,seq);
         db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
         return new Transaction(order.id,order.symbol,order.qty,price,order.side,time,fill.realized(),fill.total(),"FILLED",seq);
     }
@@ -196,6 +241,23 @@ public class PortfolioService implements ApplicationRunner {
         db.update("INSERT INTO benchmark_tick (tick,benchmark_return) VALUES (?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
         db.update("DELETE FROM benchmark_tick WHERE tick<?",Math.max(0,tick-299));
         db.update("DELETE FROM equity_snapshot WHERE tick<?",Math.max(0,tick-299));
+        matchLimits();
+    }
+    /** FIFO submission order, evaluated at each active simulated tick. No funds are reserved. */
+    private void matchLimits(){
+        var marks=quotes("price");
+        for(var order:limitOrders.open()){
+            long mark=marks.get(order.symbol());
+            if(!LimitOrder.marketable(order.side(),mark,order.limitPrice()))continue;
+            Transaction fill;
+            try{
+                fill=executeLocked(new Order(order.id(),order.symbol(),order.side(),order.quantity(),mark),account());
+            }catch(IllegalArgumentException|ArithmeticException invalid){
+                limitOrders.finish(order.id(),LimitOrder.Status.REJECTED,null,"Insufficient funds/inventory or accounting limit");
+                continue;
+            }
+            limitOrders.finish(order.id(),LimitOrder.Status.FILLED,fill.seq(),null);
+        }
     }
     @Transactional
     public void setFeed(Boolean running,Double volatility){
@@ -207,6 +269,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public void reset(){
         account();
+        limitOrders.clear();
         db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
         db.update("DELETE FROM quote");seed();
     }

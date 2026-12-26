@@ -27,7 +27,7 @@ class PostgresIntegrationTest {
     @Autowired BenchmarkService benchmark;
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
-        assertEquals(3, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
+        assertEquals(4, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
         var before=service.snapshot();
         var req=new PortfolioService.Order("postgres-retry","AAPL",Side.buy,1,null);
         try(var pool=Executors.newFixedThreadPool(2)){
@@ -114,5 +114,16 @@ class PostgresIntegrationTest {
         assertEquals(1,benchmark.report().metrics().observations());
         assertEquals(after,service.snapshot(false));
         service.reset();assertEquals(0,benchmark.report().metrics().observations());
+    }
+    @Test void persistentLimitOrderLifecycleWorksOnPostgres(){
+        service.reset();long seq=service.snapshot().seq();
+        var req=new com.aperture.domain.LimitOrder.Request("pg-limit","AAPL",Side.buy,1,1000000);
+        assertEquals(service.placeLimit(req),service.placeLimit(req));
+        service.tick();
+        var fill=service.limitOrder(req.id());
+        assertEquals(com.aperture.domain.LimitOrder.Status.FILLED,fill.status());
+        assertEquals(seq+1,fill.fillSeq().longValue());
+        assertTrue(service.reconcile().reconciled());
+        service.reset();assertTrue(service.limitPage(null,50,null).items().isEmpty());
     }
 }
