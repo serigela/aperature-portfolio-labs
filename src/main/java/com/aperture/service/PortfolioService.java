@@ -22,6 +22,7 @@ public class PortfolioService implements ApplicationRunner {
     public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
     public record Transaction(String id, String symbol, long qty, long price, Side side, long time, long realized, long total, String status, long seq) {}
     public record RiskSample(long tick, long equity, List<Double> returns) {}
+    public record ExecutionSample(long tick,long seq,long equity,List<Transaction> executions) {}
     public record AccountingSample(Account account, Map<String,Position> positions, Map<String,Long> quotes, List<Transaction> executions) {}
     public record LedgerPage(List<Transaction> items, Long nextBeforeSeq) {}
     public record Snapshot(long time, long value) {}
@@ -104,6 +105,22 @@ public class PortfolioService implements ApplicationRunner {
         if(a.seq()>max)throw new IllegalArgumentException("Accounting comparison supports up to 25000 fills");
         List<Transaction> executions=db.query("SELECT * FROM trade_fill ORDER BY seq LIMIT ?",this::mapTrade,max+1);
         return new AccountingSample(a,Map.copyOf(positions()),Map.copyOf(quotes("price")),List.copyOf(executions));
+    }
+    /** Filter at the database and capture marks/ledger under a single account lock. */
+    @Transactional
+    public ExecutionSample executionSample(com.aperture.domain.ExecutionFilter filter) {
+        Account a=account();
+        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE 1=1");
+        List<Object> args=new ArrayList<>();
+        if(filter.fromSeq()!=null){sql.append(" AND seq>=?");args.add(filter.fromSeq());}
+        if(filter.toSeq()!=null){sql.append(" AND seq<=?");args.add(filter.toSeq());}
+        if(filter.symbol()!=null){sql.append(" AND symbol=?");args.add(filter.symbol());}
+        if(filter.side()!=null){sql.append(" AND side=?");args.add(filter.side().name());}
+        sql.append(" ORDER BY seq LIMIT ?");args.add(com.aperture.domain.ExecutionFilter.MAX_MATCHES+1);
+        var rows=db.query(sql.toString(),this::mapTrade,args.toArray());
+        if(rows.size()>com.aperture.domain.ExecutionFilter.MAX_MATCHES)
+            throw new IllegalArgumentException("Execution report supports up to 25000 matching fills; narrow the filters");
+        return new ExecutionSample(a.tick(),a.seq(),equity(a.cash()),List.copyOf(rows));
     }
     /** Descending keyset pagination avoids unbounded reads and OFFSET under new fills. */
     @Transactional(readOnly=true)
