@@ -71,3 +71,13 @@ The response reflects a single captured snapshot. Repeating the same settings on
 - Each row contains symbol, quantity, marketValue, averageCost, fifo, openLotCount and openLots. Each open lot contains buySeq, quantity and price in cents; openLots previews the first 100 remaining FIFO lots per symbol, while totals include every lot.
 
 The database lock is held only during the bounded read, not the replay. A ledger larger than 25,000 fills returns HTTP 400 rather than loading or calculating unbounded data. No writes, tax calculations, order-policy changes or actual brokerage data are involved.
+
+## Performance analytics and streaming
+
+`GET /api/performance` returns a read-only snapshot report: asOfTick, asOfSeq, equityCents, returns (compounded return, mean, volatility, downside deviation, Sharpe, Sortino, positive frequency, historical expected shortfall), rolling windows, drawdown and instrument/sector concentration. All rates are decimal fractions in synthetic tick units, not annualized. Incomplete windows and undefined ratios return null. Concentration includes cash. See [financial mathematics](FINANCIAL_MATH.md) for conventions. In the terminal, refresh the Performance report after trades or ticks.
+
+`GET /api/stream` produces `text/event-stream`. Every approximately 2.5 seconds, the server broadcasts a named snapshot event carrying the same compact state as `GET /api/portfolio?includeTransactions=false`. No ledger history or order commands are streamed. One consistent sample is captured for all connected clients and the account lock is released before network writes. At most 32 subscribers are admitted (HTTP 503 at capacity); emitters expire after 120 seconds and native EventSource reconnects. Slow consumers may miss intermediate snapshots: this is a best-effort latest-state feed, **not** a durable event or execution log.
+
+The browser initially uses REST, switches to streaming after a valid event, and polls on errors or when no valid event is received for 7.5 seconds. It closes and reopens the stream around mutations so buffered pre-command snapshots cannot overwrite command results. Orders and reset continue through the existing server-validated REST endpoints.
+
+The simulator remains local-only, single-account and educational. Do not expose the unauthenticated stream or trading API to a public network. Production deployment would require authenticated tenant-scoped streams, rate limiting, monitoring, reverse-proxy timeouts and durable event delivery where appropriate.
