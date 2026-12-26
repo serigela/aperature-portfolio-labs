@@ -5,6 +5,9 @@ import com.aperture.service.PortfolioService;
 import com.aperture.service.RiskProjectionService;
 import com.aperture.service.AccountingComparisonService;
 import com.aperture.service.OrderPreviewService;
+import com.aperture.service.ExecutionReportService;
+import com.aperture.domain.ExecutionFilter;
+import com.aperture.domain.ExecutionCsv;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -19,8 +22,9 @@ public class PortfolioController {
     private final RiskProjectionService projections;
     private final AccountingComparisonService accounting;
     private final OrderPreviewService previews;
-    public PortfolioController(PortfolioService service, RiskProjectionService projections, AccountingComparisonService accounting, OrderPreviewService previews){
-        this.service=service;this.projections=projections;this.accounting=accounting;this.previews=previews;
+    private final ExecutionReportService executionReports;
+    public PortfolioController(PortfolioService service, RiskProjectionService projections, AccountingComparisonService accounting, OrderPreviewService previews, ExecutionReportService executionReports){
+        this.service=service;this.projections=projections;this.accounting=accounting;this.previews=previews;this.executionReports=executionReports;
     }
     public record FeedCommand(Boolean running, Double volatility){}
     @GetMapping("/instruments") public List<Instrument> instruments(){return Instrument.UNIVERSE;}
@@ -30,6 +34,20 @@ public class PortfolioController {
         @RequestParam(required=false) String symbol,
         @RequestParam(required=false) com.aperture.domain.PortfolioMath.Side side) {
         return service.ledger(beforeSeq,limit,symbol,side);
+    }
+    @GetMapping("/executions/report") public ExecutionReportService.Report executionReport(
+        @RequestParam(required=false) Long fromSeq,@RequestParam(required=false) Long toSeq,
+        @RequestParam(required=false) String symbol,@RequestParam(required=false) com.aperture.domain.PortfolioMath.Side side){
+        return executionReports.report(new ExecutionFilter(fromSeq,toSeq,symbol,side));
+    }
+    @GetMapping("/executions/export") public ResponseEntity<String> exportExecutions(
+        @RequestParam(required=false) Long fromSeq,@RequestParam(required=false) Long toSeq,
+        @RequestParam(required=false) String symbol,@RequestParam(required=false) com.aperture.domain.PortfolioMath.Side side){
+        var sample=executionReports.sample(new ExecutionFilter(fromSeq,toSeq,symbol,side));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+            .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename("aperture-executions.csv").build().toString())
+            .body(ExecutionCsv.encode(sample.fills()));
     }
     @GetMapping("/accounting/comparison") public AccountingComparisonService.Comparison accounting(){return accounting.compare();}
     @GetMapping("/audit") public PortfolioService.Audit audit(){return service.reconcile();}
