@@ -4,6 +4,7 @@ import com.aperture.domain.Instrument;
 import com.aperture.service.PortfolioService;
 import com.aperture.service.RiskProjectionService;
 import com.aperture.service.AccountingComparisonService;
+import com.aperture.service.OrderPreviewService;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -17,8 +18,9 @@ public class PortfolioController {
     private final PortfolioService service;
     private final RiskProjectionService projections;
     private final AccountingComparisonService accounting;
-    public PortfolioController(PortfolioService service, RiskProjectionService projections, AccountingComparisonService accounting){
-        this.service=service;this.projections=projections;this.accounting=accounting;
+    private final OrderPreviewService previews;
+    public PortfolioController(PortfolioService service, RiskProjectionService projections, AccountingComparisonService accounting, OrderPreviewService previews){
+        this.service=service;this.projections=projections;this.accounting=accounting;this.previews=previews;
     }
     public record FeedCommand(Boolean running, Double volatility){}
     @GetMapping("/instruments") public List<Instrument> instruments(){return Instrument.UNIVERSE;}
@@ -41,6 +43,10 @@ public class PortfolioController {
     public record StressCommand(int defaultBps, Map<String,Integer> sectorShocks){}
     @PostMapping("/risk/stress") public com.aperture.domain.StressScenario.Result stress(@RequestBody StressCommand command){
         return service.stress(command.defaultBps(),command.sectorShocks());
+    }
+    @GetMapping("/orders/preview") public OrderPreviewService.Preview preview(
+        @RequestParam String symbol,@RequestParam com.aperture.domain.PortfolioMath.Side side,@RequestParam long qty){
+        return previews.preview(symbol,side,qty);
     }
     @PostMapping("/orders") public ResponseEntity<PortfolioService.Transaction> order(@RequestBody PortfolioService.Order request){
         return ResponseEntity.ok(service.execute(request));
