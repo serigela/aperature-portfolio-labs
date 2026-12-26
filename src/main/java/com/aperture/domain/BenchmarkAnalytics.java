@@ -14,7 +14,7 @@ public final class BenchmarkAnalytics {
     public static Metrics summarize(List<Pair> pairs){
         validate(pairs);
         int n=pairs.size();
-        if(n==0)return new Metrics(0,null,null,null,null,null,null,null,null,null,null,null);
+        if(n==0)return new Metrics(0,null,null,null,null,null,null,null,null,null,null,null,null);
         double portfolio=1,benchmark=1,meanP=0,meanB=0;
         var active=new ArrayList<Double>();
         for(var pair:pairs){
@@ -35,8 +35,9 @@ public final class BenchmarkAnalytics {
             if(varB>0){beta=covariance/varB;alpha=meanP-beta*meanB;}
             if(varB>0&&varP>0)correlation=Math.max(-1,Math.min(1,covariance/Math.sqrt(varP*varB)));
         }
+        double relative=portfolio/benchmark-1;
         return new Metrics(n,pairs.getFirst().tick(),pairs.getLast().tick(),portfolio-1,benchmark-1,
-            portfolio-benchmark,portfolio/benchmark-1,meanActive,tracking,information,beta,correlation,alpha);
+            portfolio-benchmark,Double.isFinite(relative)?relative:null,meanActive,tracking,information,beta,correlation,alpha);
     }
     static void validate(List<Pair> pairs){
         if(pairs==null||pairs.size()>300)throw new IllegalArgumentException("Expected at most 300 paired returns");
