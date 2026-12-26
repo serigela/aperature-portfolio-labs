@@ -166,6 +166,22 @@ public class PortfolioService implements ApplicationRunner {
         return limitOrders.insert(request,a.tick());
     }
     @Transactional
+    public LimitOrder.Page limitPage(Long before,int limit,LimitOrder.Status status){
+        account();return limitOrders.page(before,limit,status);
+    }
+    @Transactional
+    public LimitOrder.View limitOrder(String id){
+        account();return limitOrders.find(id).orElseThrow(()->new IllegalArgumentException("Unknown limit order"));
+    }
+    @Transactional
+    public LimitOrder.View cancelLimit(String id){
+        account();
+        var order=limitOrders.find(id).orElseThrow(()->new IllegalArgumentException("Unknown limit order"));
+        if(order.status()==LimitOrder.Status.CANCELLED)return order;
+        if(order.status()!=LimitOrder.Status.OPEN)throw new OrderConflict("Only open limit orders can be cancelled");
+        return limitOrders.finish(id,LimitOrder.Status.CANCELLED,null,"Cancelled by user");
+    }
+    @Transactional
     public Transaction execute(Order order) {
         if(order.id==null || !order.id.matches("[A-Za-z0-9_-]{1,80}") || order.symbol==null || order.side==null)
             throw new IllegalArgumentException("Invalid order request");
