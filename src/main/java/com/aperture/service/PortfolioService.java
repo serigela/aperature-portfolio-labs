@@ -161,17 +161,21 @@ public class PortfolioService implements ApplicationRunner {
                 throw new OrderConflict("Order ID is already used by a different order");
             return t;
         }
+        return executeLocked(order,a);
+    }
+    private Transaction executeLocked(Order order,Account a){
         Long price=quotes("price").get(order.symbol);
         if(price==null) throw new IllegalArgumentException("Unknown instrument");
         if(order.expectedPrice!=null && order.expectedPrice.longValue()!=price)
             throw new OrderConflict("Quote changed; refresh the ticket and retry");
         Position old=positions().getOrDefault(order.symbol,new Position(0,0));
         PortfolioMath.Fill fill=PortfolioMath.execute(a.cash,old,order.side,order.qty,price);
+        long seq=Math.addExact(a.seq,1), time=System.currentTimeMillis();
+        long realized=Math.addExact(a.realized,fill.realized());
         if(fill.position().qty()==0) db.update("DELETE FROM portfolio_position WHERE symbol=?",order.symbol);
         else if(old.qty()==0) db.update("INSERT INTO portfolio_position VALUES (?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
         else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
-        long seq=a.seq+1, time=System.currentTimeMillis();
-        db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),Math.addExact(a.realized,fill.realized()),seq);
+        db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),realized,seq);
         db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
         return new Transaction(order.id,order.symbol,order.qty,price,order.side,time,fill.realized(),fill.total(),"FILLED",seq);
     }
