@@ -50,5 +50,10 @@ public class LimitOrderBook {
         if(changed!=1)throw new IllegalStateException("Conditional order was not open");
         return find(id).orElseThrow();
     }
+    public List<LimitOrder.View> all(){
+        var rows=db.query("SELECT * FROM limit_order ORDER BY order_seq LIMIT ?",this::map,LimitOrder.MAX_RETAINED+1);
+        if(rows.size()>LimitOrder.MAX_RETAINED)throw new IllegalStateException("Limit order history exceeds capacity");
+        return List.copyOf(rows);
+    }
     public void clear(){db.update("DELETE FROM limit_order");}
 }
