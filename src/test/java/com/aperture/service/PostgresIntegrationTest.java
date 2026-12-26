@@ -24,9 +24,10 @@ class PostgresIntegrationTest {
     @Autowired PerformanceService performance;
     @Autowired OrderPreviewService previews;
     @Autowired ExecutionReportService executionReports;
+    @Autowired BenchmarkService benchmark;
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
-        assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
+        assertEquals(3, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
         var before=service.snapshot();
         var req=new PortfolioService.Order("postgres-retry","AAPL",Side.buy,1,null);
         try(var pool=Executors.newFixedThreadPool(2)){
@@ -100,5 +101,18 @@ class PostgresIntegrationTest {
         assertEquals(sell.realized(),r.report().totals().realizedPnl());
         assertTrue(com.aperture.domain.ExecutionCsv.encode(executionReports.sample(filter).fills()).contains("pg-report-sell"));
         assertEquals(before,service.snapshot());
+    }
+    @Test void benchmarkMigrationAndPairedTicksWorkOnPostgres(){
+        service.reset();
+        var before=service.snapshot(false);
+        service.tick();
+        var after=service.snapshot(false);
+        var pair=service.benchmarkSample().pairs().getFirst();
+        long old=before.quotes().get("SPY"),price=after.quotes().get("SPY");
+        assertEquals((price-old)/(double)old,pair.benchmarkReturn(),1e-12);
+        assertEquals(after.returns().getFirst(),pair.portfolioReturn(),1e-12);
+        assertEquals(1,benchmark.report().metrics().observations());
+        assertEquals(after,service.snapshot(false));
+        service.reset();assertEquals(0,benchmark.report().metrics().observations());
     }
 }
