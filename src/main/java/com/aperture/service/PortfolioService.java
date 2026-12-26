@@ -152,6 +152,14 @@ public class PortfolioService implements ApplicationRunner {
         return new LedgerPage(items,more?items.getLast().seq():null);
     }
     @Transactional
+    public com.aperture.domain.LimitOrderAudit.Result auditLimits(){
+        account();
+        var orders=limitOrders.all();
+        var fills=db.query("SELECT f.* FROM trade_fill f JOIN limit_order l ON f.request_id=l.request_id ORDER BY f.seq",this::mapTrade)
+            .stream().map(t->new com.aperture.domain.LimitOrderAudit.Fill(t.id(),t.seq(),t.symbol(),t.side(),t.qty(),t.price())).toList();
+        return com.aperture.domain.LimitOrderAudit.reconcile(orders,fills);
+    }
+    @Transactional
     public LimitOrder.View placeLimit(LimitOrder.Request request){
         Account a=account();
         var prior=limitOrders.find(request.id());
