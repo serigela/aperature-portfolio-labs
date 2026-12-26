@@ -23,6 +23,7 @@ class PostgresIntegrationTest {
     @Autowired AccountingComparisonService accounting;
     @Autowired PerformanceService performance;
     @Autowired OrderPreviewService previews;
+    @Autowired ExecutionReportService executionReports;
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
         assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
@@ -86,5 +87,18 @@ class PostgresIntegrationTest {
         assertEquals(p.result().impact().cashAfter(),service.snapshot().cash());
         assertEquals(before.seq()+1,service.snapshot().seq());
         assertTrue(service.reconcile().reconciled());
+    }
+    @Test void executionReportAndExportUsePostgresFilteredSnapshot(){
+        service.reset();
+        var buy=service.execute(new PortfolioService.Order("pg-report-buy","AAPL",Side.buy,1,null));
+        var sell=service.execute(new PortfolioService.Order("pg-report-sell","AAPL",Side.sell,1,null));
+        var before=service.snapshot();
+        var filter=new com.aperture.domain.ExecutionFilter(buy.seq(),sell.seq(),"AAPL",Side.sell);
+        var r=executionReports.report(filter);
+        assertEquals(1,r.report().totals().executions());
+        assertEquals(sell.total(),r.report().totals().sellNotional());
+        assertEquals(sell.realized(),r.report().totals().realizedPnl());
+        assertTrue(com.aperture.domain.ExecutionCsv.encode(executionReports.sample(filter).fills()).contains("pg-report-sell"));
+        assertEquals(before,service.snapshot());
     }
 }
