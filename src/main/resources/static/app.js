@@ -1,6 +1,7 @@
 import {assets,INITIAL,stats,value} from './analytics.js';
 import {ledgerPath,ledgerCsv,scenarioBody,projectionPath} from './api-tools.js';
 import {performanceHtml} from './performance-view.js';
+import {createSnapshotTransport} from './snapshot-stream.js';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let state=null,page='overview',running=false,side='buy',range=100,filter='all',query='',stress=10;
 let busy=false,polling=false,orderId=null,displayedPrice=null,revision=0;
@@ -19,8 +20,22 @@ async function api(path,options={}){
 }
 function apply(next){state=next;running=next.running;$('#pause').textContent=running?'Ⅱ Pause feed':'▷ Resume feed';$('#feedLabel').textContent=running?'SIM FEED ACTIVE':'FEED PAUSED';$('#feedLabel').parentElement.classList.toggle('paused',!running);}
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',3500)}
-async function refresh(){if(busy||polling)return;polling=true;const started=revision;try{const next=await api(compactPortfolio);if(busy||started!==revision)return;const hadState=Boolean(state);apply(next);if(hadState&&(page==='architecture'||page==='transactions'||page==='accounting'||page==='performance'||document.activeElement?.matches('input,select'))){ticker();if($('#tradeDialog').open)orderSummary();}else render();$('#connection').textContent='DATABASE CONNECTED';$('#connection').classList.remove('neg');}catch(e){$('#connection').textContent='CONNECTION LOST';$('#connection').classList.add('neg');if(!state)$('#content').innerHTML='<div class="panel bodypad"><h2>Backend unavailable</h2><p>Start the Spring Boot application and reload. '+safe(e.message)+'</p></div>';}finally{polling=false;}}
-async function command(path,options){if(busy)return;busy=true;revision++;try{apply(await api(path,options));if(path.startsWith('/reset')){projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';}render();if(path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(path.startsWith('/reset')&&page==='accounting')loadAccounting();if(path.startsWith('/reset')&&page==='performance')loadPerformance()}catch(e){toast(e.message)}finally{busy=false}}
+function receiveSnapshot(next,label){
+ const hadState=Boolean(state);apply(next);
+ if(hadState&&(page==='architecture'||page==='transactions'||page==='accounting'||page==='performance'||document.activeElement?.matches('input,select'))){ticker();if($('#tradeDialog').open)orderSummary();}else render();
+ $('#connection').textContent=label;$('#connection').classList.remove('neg');
+}
+async function refresh(){
+ if(busy||polling)return;polling=true;const started=revision;
+ try{const next=await api(compactPortfolio);if(busy||started!==revision)return;receiveSnapshot(next,'DATABASE CONNECTED');}
+ catch(e){if(busy||started!==revision)return;$('#connection').textContent='CONNECTION LOST';$('#connection').classList.add('neg');if(!state)$('#content').innerHTML='<div class="panel bodypad"><h2>Backend unavailable</h2><p>Start the Spring Boot application and reload. '+safe(e.message)+'</p></div>';}
+ finally{polling=false;}
+}
+const snapshotStream=createSnapshotTransport({onSnapshot:next=>{
+ if(busy)return false;
+ revision++;receiveSnapshot(next,'LIVE STREAM');return true;
+}});
+async function command(path,options){if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';}render();if(path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(path.startsWith('/reset')&&page==='accounting')loadAccounting();if(path.startsWith('/reset')&&page==='performance')loadPerformance()}catch(e){toast(e.message)}finally{busy=false;snapshotStream.start()}}
 const titles={overview:'Overview',holdings:'Holdings',market:'Market watch',transactions:'Transactions',accounting:'Cost basis & lots',performance:'Performance',risk:'Risk analytics',architecture:'Engineering guide'};
 function title(h,description,actions=''){return '<div class="titlebar"><div><div class="eyebrow">PORTFOLIO / USD</div><h1>'+h+'</h1><p>'+description+'</p></div>'+actions+'</div>'}
 function kpi(label,num,detail,c=''){return '<div class="panel kpi"><div class="kpi-label">'+label+'</div><div class="kpi-value '+c+'">'+num+'</div><div class="kpi-detail">'+detail+'</div></div>'}
@@ -139,13 +154,16 @@ function setSide(s){if(side!==s)orderId=crypto.randomUUID();side=s;$$('[data-sid
 function openTrade(symbol='AAPL'){if(!state){toast('Waiting for backend');return;}orderId=crypto.randomUUID();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
 $('#newTrade').onclick=()=>openTrade();$('#closeTrade').onclick=()=>$('#tradeDialog').close();
 $('#symbol').onchange=()=>{orderId=crypto.randomUUID();orderSummary()};$('#qty').oninput=()=>{orderId=crypto.randomUUID();orderSummary()};
-$('#tradeForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;revision++;$('#submitTrade').disabled=true;$('#orderError').textContent='';
+$('#tradeForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;revision++;snapshotStream.stop();$('#submitTrade').disabled=true;$('#orderError').textContent='';
  try{let symbol=$('#symbol').value,qty=Number($('#qty').value);const fill=await api('/orders',{method:'POST',body:JSON.stringify({symbol,qty,side,id:orderId,expectedPrice:displayedPrice})});apply(await api(compactPortfolio));$('#tradeDialog').close();render();if(page==='transactions')loadLedger(true);toast(fill.side.toUpperCase()+' '+fill.qty+' '+fill.symbol+' filled at '+money(fill.price));}
  catch(e){$('#orderError').textContent=e.message;try{apply(await api(compactPortfolio));orderSummary()}catch{}}
- finally{busy=false;$('#submitTrade').disabled=false}};
+ finally{busy=false;$('#submitTrade').disabled=false;snapshotStream.start()}};
 $('#pause').onclick=()=>{if(state)command('/feed?includeTransactions=false',{method:'PUT',body:JSON.stringify({running:!running})})};
 $('#reset').onclick=()=>{if(state&&confirm('Reset all demo orders and holdings?'))command('/reset?includeTransactions=false',{method:'POST',headers:{'X-Confirm-Reset':'RESET-DEMO'}})};
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.page)go(b.dataset.page);if(b.dataset.go)go(b.dataset.go);if(b.dataset.trade)openTrade(b.dataset.trade);if(b.dataset.side)setSide(b.dataset.side);if(b.dataset.range){range=Number(b.dataset.range);render()}if(b.hasAttribute('data-audit')){b.disabled=true;try{const a=await api('/audit');const node=$('#auditResult');if(node)node.innerHTML='<div class="panel bodypad section"><h2 class="'+(a.reconciled?'pos':'neg')+'">'+(a.reconciled?'Ledger reconciled':'Reconciliation discrepancies')+'</h2><p>'+a.fillCount+' fills replayed · Ledger cash '+money(a.ledgerCash)+' · Stored cash '+money(a.storedCash)+'</p><p>'+a.discrepancies.map(safe).join(' · ')+'</p></div>'}catch(e){toast(e.message)}finally{b.disabled=false}}if(b.hasAttribute('data-performance-refresh'))loadPerformance();if(b.hasAttribute('data-accounting-refresh'))loadAccounting();if(b.hasAttribute('data-scenario'))runScenario();if(b.hasAttribute('data-projection'))runProjection();if(b.hasAttribute('data-ledger-refresh'))loadLedger(true);if(b.hasAttribute('data-ledger-more'))loadLedger(false);if(b.hasAttribute('data-export')){let url=URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)],{type:'text/csv'})),a=document.createElement('a');a.href=url;a.download='aperture-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}});
 document.addEventListener('change',e=>{if(e.target.id==='filter'){filter=e.target.value;loadLedger(true)}if(e.target.id==='search'){query=e.target.value;loadLedger(true)}if(e.target.id==='vol'){command('/feed',{method:'PUT',body:JSON.stringify({volatility:Number(e.target.value)})})}});
 document.addEventListener('input',e=>{if(e.target.dataset.projectionInput)projectionSettings[e.target.dataset.projectionInput]=e.target.value;if(e.target.id==='scenarioDefault')scenarioDefault=e.target.value;if(e.target.dataset.sector)sectorOverrides[e.target.dataset.sector]=e.target.value;});
-setInterval(refresh,2500);refresh();
+setInterval(()=>{if(!snapshotStream.fresh())refresh()},2500);
+window.addEventListener('pagehide',()=>snapshotStream.stop());
+window.addEventListener('pageshow',event=>{if(event.persisted)snapshotStream.start()});
+refresh();snapshotStream.start();
