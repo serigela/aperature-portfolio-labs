@@ -18,6 +18,7 @@ public class LimitOrderController {
         @RequestParam(defaultValue="50") int limit,@RequestParam(required=false) LimitOrder.Status status){
         return portfolio.limitPage(beforeSeq,limit,status);
     }
+    @GetMapping("/audit") public com.aperture.domain.LimitOrderAudit.Result audit(){return portfolio.auditLimits();}
     @GetMapping("/{id}") public LimitOrder.View get(@PathVariable String id){return portfolio.limitOrder(id);}
     @PostMapping("/{id}/cancel") public LimitOrder.View cancel(@PathVariable String id){return portfolio.cancelLimit(id);}
     @ExceptionHandler({IllegalArgumentException.class,HttpMessageNotReadableException.class,MethodArgumentTypeMismatchException.class})
