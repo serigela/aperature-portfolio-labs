@@ -21,6 +21,7 @@ public class PortfolioService implements ApplicationRunner {
     public record Account(long cash, long realized, long seq, long tick, boolean running, double volatility) {}
     public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
     public record Transaction(String id, String symbol, long qty, long price, Side side, long time, long realized, long total, String status, long seq) {}
+    public record BenchmarkSample(long tick,long seq,List<com.aperture.domain.BenchmarkAnalytics.Pair> pairs) {}
     public record RiskSample(long tick, long equity, List<Double> returns) {}
     public record ExecutionSample(long tick,long seq,long equity,List<Transaction> executions) {}
     public record AccountingSample(Account account, Map<String,Position> positions, Map<String,Long> quotes, List<Transaction> executions) {}
@@ -89,6 +90,14 @@ public class PortfolioService implements ApplicationRunner {
         List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
                 includeTransactions?db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
+    }
+    /** Match benchmark and account returns by the same persisted simulation tick. */
+    @Transactional
+    public BenchmarkSample benchmarkSample(){
+        Account a=account();
+        var pairs=db.query("SELECT e.tick,e.tick_return,b.benchmark_return FROM equity_snapshot e JOIN benchmark_tick b ON e.tick=b.tick ORDER BY e.tick",
+            (rs,i)->new com.aperture.domain.BenchmarkAnalytics.Pair(rs.getLong(1),rs.getDouble(2),rs.getDouble(3)));
+        return new BenchmarkSample(a.tick(),a.seq(),List.copyOf(pairs));
     }
     /** Capture a consistent, bounded input sample; release the database lock before simulation. */
     @Transactional
@@ -172,16 +181,20 @@ public class PortfolioService implements ApplicationRunner {
         if(!a.running)return;
         long prior=equity(a.cash);
         Map<String,Long> prices=quotes("price");
+        long benchmarkBefore=prices.get(com.aperture.domain.BenchmarkAnalytics.SYMBOL),benchmarkAfter=benchmarkBefore;
         var rng=ThreadLocalRandom.current();
         double common=(rng.nextDouble()-.5)*.006*a.volatility;
         for(Instrument i:Instrument.UNIVERSE){
             double move=common+(rng.nextDouble()-.5)*i.volatility()*.5*a.volatility;
             long price=Math.max(1,Math.round(prices.get(i.symbol())*(1+move)));
             db.update("UPDATE quote SET price=? WHERE symbol=?",price,i.symbol());
+            if(i.symbol().equals(com.aperture.domain.BenchmarkAnalytics.SYMBOL))benchmarkAfter=price;
         }
         long current=equity(a.cash),tick=a.tick+1;
         db.update("UPDATE account SET tick=? WHERE id=1",tick);
         db.update("INSERT INTO equity_snapshot VALUES (?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
+        db.update("INSERT INTO benchmark_tick (tick,benchmark_return) VALUES (?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
+        db.update("DELETE FROM benchmark_tick WHERE tick<?",Math.max(0,tick-299));
         db.update("DELETE FROM equity_snapshot WHERE tick<?",Math.max(0,tick-299));
     }
     @Transactional
@@ -194,7 +207,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public void reset(){
         account();
-        db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
+        db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
         db.update("DELETE FROM quote");seed();
     }
     @Transactional
