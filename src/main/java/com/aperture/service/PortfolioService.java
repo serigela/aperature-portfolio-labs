@@ -1,6 +1,7 @@
 package com.aperture.service;
 
 import com.aperture.domain.Instrument;
+import com.aperture.domain.LimitOrder;
 import com.aperture.domain.PortfolioMath;
 import com.aperture.domain.PortfolioMath.Position;
 import com.aperture.domain.PortfolioMath.Side;
@@ -16,7 +17,8 @@ import java.util.stream.Collectors;
 @Service
 public class PortfolioService implements ApplicationRunner {
     private final JdbcTemplate db;
-    public PortfolioService(JdbcTemplate db) { this.db = db; }
+    private final LimitOrderBook limitOrders;
+    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders) { this.db = db;this.limitOrders=limitOrders; }
 
     public record Account(long cash, long realized, long seq, long tick, boolean running, double volatility) {}
     public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
@@ -148,6 +150,20 @@ public class PortfolioService implements ApplicationRunner {
         boolean more=rows.size()>limit;
         var items=List.copyOf(rows.subList(0,Math.min(limit,rows.size())));
         return new LedgerPage(items,more?items.getLast().seq():null);
+    }
+    @Transactional
+    public LimitOrder.View placeLimit(LimitOrder.Request request){
+        Account a=account();
+        var prior=limitOrders.find(request.id());
+        if(prior.isPresent()){
+            if(!prior.get().matches(request))throw new OrderConflict("Order ID already used for a different limit order");
+            return prior.get();
+        }
+        if(!db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,request.id()).isEmpty())
+            throw new OrderConflict("Order ID already used for an execution");
+        if(limitOrders.openCount()>=LimitOrder.MAX_OPEN||limitOrders.count()>=LimitOrder.MAX_RETAINED)
+            throw new IllegalArgumentException("Limit order capacity reached");
+        return limitOrders.insert(request,a.tick());
     }
     @Transactional
     public Transaction execute(Order order) {
