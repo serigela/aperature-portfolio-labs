@@ -2,9 +2,11 @@ import {assets,INITIAL,stats,value} from './analytics.js';
 import {ledgerPath,ledgerCsv,scenarioBody,projectionPath} from './api-tools.js';
 import {performanceHtml} from './performance-view.js';
 import {createSnapshotTransport} from './snapshot-stream.js';
+import {validOrderQuantity,previewPath,estimatedMaximum,previewStatus} from './order-preview.js';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let state=null,page='overview',running=false,side='buy',range=100,filter='all',query='',stress=10;
 let busy=false,polling=false,orderId=null,displayedPrice=null,revision=0;
+let orderReview=null,reviewPending=false,reviewError='',reviewGeneration=0;
 let ledgerRows=[],ledgerCursor=null,ledgerPending=false,ledgerError='',ledgerRequest=0;
 let scenarioDefault='-10',sectorOverrides={},scenarioResult=null,scenarioPending=false,scenarioError='';
 let projectionSettings={horizonTicks:'10',paths:'2000',seed:'42'},projectionResult=null,projectionPending=false,projectionError='',projectionGeneration=0;
@@ -149,15 +151,51 @@ async function loadLedger(reset=false){
  finally{if(token===ledgerRequest){ledgerPending=false;if(page==='transactions')render()}}
 }
 function go(p){page=p;render();if(page==='transactions')loadLedger(true);if(page==='accounting')loadAccounting();if(page==='performance')loadPerformance();window.scrollTo({top:0,behavior:'instant'})}
-function orderSummary(){if(!state)return;let sym=$('#symbol').value,qty=Number($('#qty').value),price=state.quotes[sym],t=qty*price;displayedPrice=price;$('#orderSummary').innerHTML='Market price: <strong>'+money(price)+'</strong><br>Est. notional: <strong>'+money(Number.isFinite(t)?t:0)+'</strong><br>Available cash: '+money(state.cash)+'<br>Shares held: '+(state.positions[sym]?.qty||0)}
-function setSide(s){if(side!==s)orderId=crypto.randomUUID();side=s;$$('[data-side]').forEach(b=>b.classList.toggle('selected',b.dataset.side===s));$('#submitTrade').textContent='Execute simulated '+s;$('#orderError').textContent='';orderSummary()}
-function openTrade(symbol='AAPL'){if(!state){toast('Waiting for backend');return;}orderId=crypto.randomUUID();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
+function orderDraft(){return {symbol:$('#symbol').value,side,quantity:Number($('#qty').value)}}
+function clearReview(){reviewGeneration++;orderReview=null;reviewPending=false;reviewError='';}
+function orderSummary(){
+ if(!state)return;
+ const draft=orderDraft(),price=state.quotes[draft.symbol],held=state.positions[draft.symbol]?.qty||0;
+ const qty=draft.quantity,maximum=estimatedMaximum({cash:state.cash,held,price,side});
+ const status=previewStatus(orderReview,draft,state);
+ displayedPrice=status!=='missing'&&orderReview.result.eligible?orderReview.result.quoteCents:price;
+ $('#orderSummary').innerHTML='Market price: <strong>'+money(price)+'</strong><br>Est. notional: <strong>'+(validOrderQuantity(qty)?money(qty*price):'—')+'</strong><br>Available cash: '+money(state.cash)+'<br>Shares held: '+held+'<br>Estimated maximum: '+maximum+' shares';
+ $('#maxTrade').disabled=busy||maximum<1;
+ $('#previewTrade').disabled=busy||reviewPending||!validOrderQuantity(qty);
+ $('#previewTrade').textContent=reviewPending?'Reviewing…':'Review impact';
+ const node=$('#previewResult');
+ if(reviewError){node.textContent=reviewError;return;}
+ if(status==='missing'){node.textContent=reviewPending?'Calculating server preview…':'Optional server review: projected cash, position and realized P&L.';return;}
+ const r=orderReview.result;
+ const warning=status==='stale'?'<p class="neg">Review is stale. Refresh impact for current balances and quote. Execution still revalidates.</p>':'';
+ if(!r.eligible){node.innerHTML=warning+'<p class="neg">'+safe(r.reason)+'</p><p>Reviewed maximum: '+r.maximumQuantity+' shares</p>';return;}
+ const i=r.impact;
+ const labels={POSITION_OVER_25_PERCENT:'Position above 25% of equity',SECTOR_OVER_50_PERCENT:'Sector above 50% of equity',CASH_UNDER_5_PERCENT:'Cash below 5% of equity'};
+ node.innerHTML=warning+'<b>Reviewed quote: '+money(r.quoteCents)+'</b><br>Cash after: '+money(i.cashAfter)+'<br>Shares after: '+i.quantityAfter+'<br>Remaining basis: '+money(i.basisAfter)+'<br>Realized P&L: '+signed(i.realizedPnl)+'<br>Position weight: '+pct(i.positionWeightAfter)+' · Sector: '+pct(i.sectorWeightAfter)+'<br>Cash weight: '+pct(i.cashWeightAfter)+(i.warnings.length?'<p>Illustrative warnings: '+i.warnings.map(w=>safe(labels[w]||w)).join(' · ')+'</p>':'')+'<small>Snapshot tick '+orderReview.asOfTick+' · no order submitted</small>';
+}
+async function reviewOrder(){
+ if(busy||reviewPending||!state)return;
+ const draft=orderDraft(),generation=++reviewGeneration;
+ reviewPending=true;reviewError='';orderReview=null;orderSummary();
+ try{const result=await api(previewPath(draft));if(generation===reviewGeneration&&$('#tradeDialog').open)orderReview=result;}
+ catch(e){if(generation===reviewGeneration)reviewError=e.message;}
+ finally{if(generation===reviewGeneration){reviewPending=false;if($('#tradeDialog').open)orderSummary();}}
+}
+function setSide(s){if(side!==s){orderId=crypto.randomUUID();clearReview();}side=s;$$('[data-side]').forEach(b=>b.classList.toggle('selected',b.dataset.side===s));$('#submitTrade').textContent='Execute simulated '+s;$('#orderError').textContent='';orderSummary()}
+function openTrade(symbol='AAPL'){if(!state){toast('Waiting for backend');return;}orderId=crypto.randomUUID();clearReview();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
 $('#newTrade').onclick=()=>openTrade();$('#closeTrade').onclick=()=>$('#tradeDialog').close();
-$('#symbol').onchange=()=>{orderId=crypto.randomUUID();orderSummary()};$('#qty').oninput=()=>{orderId=crypto.randomUUID();orderSummary()};
+function editDraft(){orderId=crypto.randomUUID();clearReview();$('#orderError').textContent='';orderSummary()}
+$('#symbol').onchange=editDraft;$('#qty').oninput=editDraft;
+$('#previewTrade').onclick=reviewOrder;
+$('#maxTrade').onclick=()=>{if(!state||busy)return;const d=orderDraft(),max=estimatedMaximum({cash:state.cash,held:state.positions[d.symbol]?.qty||0,price:state.quotes[d.symbol],side});if(max>0){$('#qty').value=max;editDraft();}};
+$('#tradeDialog').addEventListener('close',clearReview);
 $('#tradeForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;revision++;snapshotStream.stop();$('#submitTrade').disabled=true;$('#orderError').textContent='';
- try{let symbol=$('#symbol').value,qty=Number($('#qty').value);const fill=await api('/orders',{method:'POST',body:JSON.stringify({symbol,qty,side,id:orderId,expectedPrice:displayedPrice})});apply(await api(compactPortfolio));$('#tradeDialog').close();render();if(page==='transactions')loadLedger(true);toast(fill.side.toUpperCase()+' '+fill.qty+' '+fill.symbol+' filled at '+money(fill.price));}
- catch(e){$('#orderError').textContent=e.message;try{apply(await api(compactPortfolio));orderSummary()}catch{}}
- finally{busy=false;$('#submitTrade').disabled=false;snapshotStream.start()}};
+ try{let symbol=$('#symbol').value,qty=Number($('#qty').value);const fill=await api('/orders',{method:'POST',body:JSON.stringify({symbol,qty,side,id:orderId,expectedPrice:displayedPrice})});const confirmation=fill.side.toUpperCase()+' '+fill.qty+' '+fill.symbol+' filled at '+money(fill.price);
+ $('#tradeDialog').close();toast(confirmation);
+ try{apply(await api(compactPortfolio));render();if(page==='transactions')loadLedger(true);}
+ catch{toast(confirmation+' · portfolio refresh pending');}}
+ catch(e){$('#orderError').textContent=e.message+' — retry the same unchanged ticket if the response was lost.';clearReview();try{apply(await api(compactPortfolio));orderSummary()}catch{}}
+ finally{busy=false;$('#submitTrade').disabled=false;if($('#tradeDialog').open)orderSummary();snapshotStream.start()}};
 $('#pause').onclick=()=>{if(state)command('/feed?includeTransactions=false',{method:'PUT',body:JSON.stringify({running:!running})})};
 $('#reset').onclick=()=>{if(state&&confirm('Reset all demo orders and holdings?'))command('/reset?includeTransactions=false',{method:'POST',headers:{'X-Confirm-Reset':'RESET-DEMO'}})};
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.page)go(b.dataset.page);if(b.dataset.go)go(b.dataset.go);if(b.dataset.trade)openTrade(b.dataset.trade);if(b.dataset.side)setSide(b.dataset.side);if(b.dataset.range){range=Number(b.dataset.range);render()}if(b.hasAttribute('data-audit')){b.disabled=true;try{const a=await api('/audit');const node=$('#auditResult');if(node)node.innerHTML='<div class="panel bodypad section"><h2 class="'+(a.reconciled?'pos':'neg')+'">'+(a.reconciled?'Ledger reconciled':'Reconciliation discrepancies')+'</h2><p>'+a.fillCount+' fills replayed · Ledger cash '+money(a.ledgerCash)+' · Stored cash '+money(a.storedCash)+'</p><p>'+a.discrepancies.map(safe).join(' · ')+'</p></div>'}catch(e){toast(e.message)}finally{b.disabled=false}}if(b.hasAttribute('data-performance-refresh'))loadPerformance();if(b.hasAttribute('data-accounting-refresh'))loadAccounting();if(b.hasAttribute('data-scenario'))runScenario();if(b.hasAttribute('data-projection'))runProjection();if(b.hasAttribute('data-ledger-refresh'))loadLedger(true);if(b.hasAttribute('data-ledger-more'))loadLedger(false);if(b.hasAttribute('data-export')){let url=URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)],{type:'text/csv'})),a=document.createElement('a');a.href=url;a.download='aperture-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}});
