@@ -113,3 +113,19 @@ An accepted request starts OPEN. On each active synthetic tick the engine examin
 `GET /api/limit-orders?status=OPEN&beforeSeq=50&limit=50` uses exclusive descending order sequence cursor, 1–200 rows. `GET /api/limit-orders/{id}` looks up one request. `POST /api/limit-orders/{id}/cancel` cancels only OPEN orders; repeating a cancellation returns CANCELLED, attempting to cancel other terminal states returns 409. `GET /api/limit-orders/audit` independently checks lifecycle counters and fill links, price limits, quantities and sides against the immutable execution ledger; at most 100 mismatch messages are returned with total mismatchCount. The normal ledger audit still validates accounting. Reset deletes conditional order history with the rest of the simulated account.
 
 This is a local educational conditional-order simulator, not a real exchange, broker, limit order book with liquidity/time priority across market participants, or production trading system.
+
+
+## Target allocation preview
+
+POST /api/rebalance/preview accepts {"weights":{"SPY":5000,"TLT":2500}}. Weights are integer basis points (100 bps = 1%). Only supported instrument symbols are accepted, each from 0 to 10000; the sum must not exceed 10000. Omitted symbols target zero, and remaining weight targets cash. Empty weights means 100% cash.
+
+The read-only response captures one consistent account lock snapshot (tick, seq, equity, currentCash, projectedCash, cashTargetBps, buyNotional, sellNotional, turnover, driftBeforeBps, driftAfterBps, rows). Each row contains mark in cents, held and projected whole shares, signed share delta, target/current/projected weight in basis points and current/projected market value in cents.
+
+- Projected shares = floor(equity × targetBps / (10000 × mark)), using integer arithmetic.
+- Projected cash = equity minus projected asset values; rounding can leave extra cash. At frozen marks, projected cash equals current cash plus sells minus buys.
+- Gross turnover = (buy notional + sell notional) / equity (fraction, not basis points).
+- Drift = half the sum of absolute deviations from targets across assets **and cash**, expressed in basis points.
+- Preview has no ledger side effects, is not an execution instruction and does not reserve funds. It assumes fixed marks, whole shares, no fees/slippage and ignores outstanding conditional orders. Quantities are indicative; large deltas may require multiple orders due to application limits.
+- HTTP 400 for invalid targets or unusable snapshot; response uses Cache-Control: no-store. UI identifies historical previews when the observed tick or ledger sequence changes.
+
+Learning workflow: open Rebalance planner, enter fictional target percentages that total at most 100%, preview the projected allocations, and compare cash and drift. Change a target and recompute. Run ledger reconciliation afterward to confirm that previewing never changes balances or trades.
