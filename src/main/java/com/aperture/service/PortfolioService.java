@@ -93,6 +93,12 @@ public class PortfolioService implements ApplicationRunner {
         return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
                 includeTransactions?db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
     }
+    /** Capture the allocation input under the same account mutex as trading. */
+    @Transactional
+    public com.aperture.domain.RebalancePlanner.Plan rebalance(com.aperture.domain.AllocationTargets targets) {
+        Account a=account();
+        return com.aperture.domain.RebalancePlanner.plan(a.tick(),a.seq(),a.cash(),positions(),quotes("price"),targets);
+    }
     /** Match benchmark and account returns by the same persisted simulation tick. */
     @Transactional
     public BenchmarkSample benchmarkSample(){
