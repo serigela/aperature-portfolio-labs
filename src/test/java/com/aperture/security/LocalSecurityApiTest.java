@@ -104,6 +104,23 @@ class LocalSecurityApiTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FILLED"));
         assertEquals(before.seq()+1,portfolio.snapshot().seq());
     }
+    @Test void credentialsAreCheckedPerRequestAndSessionCookieAloneCannotGrantAccess() throws Exception{
+        var token=token(OWNER);
+        mvc.perform(get("/api/portfolio").session(token.session())).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/metrics").session(token.session()).header("Authorization",OBSERVER))
+            .andExpect(status().isForbidden());
+        mvc.perform(authorized(post("/api/unregistered-command"),OWNER,token)).andExpect(status().isForbidden());
+    }
+    @Test void observerCanReadExportAndStreamButAnonymousCannot() throws Exception{
+        mvc.perform(get("/api/executions/export")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/stream")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/executions/export").header("Authorization",OBSERVER))
+            .andExpect(status().isOk()).andExpect(header().exists("Content-Disposition"))
+            .andExpect(content().contentTypeCompatibleWith("text/csv"));
+        var stream=mvc.perform(get("/api/stream").header("Authorization",OBSERVER))
+            .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();
+        stream.getRequest().getAsyncContext().complete();
+    }
     @Test void evenOwnerCannotSubmitWithoutCsrfToken() throws Exception{
         mvc.perform(post("/api/reset").header("Authorization",OWNER).header("X-Confirm-Reset","RESET-DEMO"))
             .andExpect(status().isForbidden());
