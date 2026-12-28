@@ -1,5 +1,5 @@
 import {operationsHtml} from './operations-view.js';
-import {requestJson as api} from './api-client.js';
+import {createSessionClient} from './session-client.js';
 import {allocationRequest,allocationFreshness} from './rebalance.js';
 import {rebalanceHtml} from './rebalance-view.js';
 import {assets,INITIAL,stats,value} from './analytics.js';
@@ -12,6 +12,31 @@ import {createSnapshotTransport} from './snapshot-stream.js';
 import {validOrderQuantity,previewPath,estimatedMaximum,previewStatus} from './order-preview.js';
 import {executionPath,executionReportHtml} from './execution-report.js';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+let session=null,sessionPending=false;
+const canMutate=()=>session?.canMutate===true;
+const {api,refreshSession}=createSessionClient({onSession:applySession});
+function applySession(next){
+ const changed=session?.mode!==next.mode||session?.role!==next.role||session?.username!==next.username;
+ session=next;
+ $('#sessionLabel').textContent=next.mode==='DEMO'?'DEMO ACCESS':next.role==='OWNER'?'OWNER ACCESS':'READ-ONLY OBSERVER';
+ $('#sessionIdentity').textContent=next.username??'Aperture User';
+ $('#sessionDetail').textContent=next.mode==='DEMO'?'Local demo · authentication off':next.role==='OWNER'?'Shared paper account · owner':'Shared paper account · observer';
+ if(changed&&state)render();
+}
+async function initializeSession(){
+ if(sessionPending)return;
+ sessionPending=true;
+ try{
+  await refreshSession();
+  if(!state)refresh();
+  snapshotStream.start();
+ }catch(error){
+  if(!session){
+   $('#sessionLabel').textContent='ACCESS UNAVAILABLE';
+   $('#content').innerHTML='<div class="panel bodypad" role="alert"><h2>Local access unavailable</h2><p>'+safe(error.message)+'</p><p>Confirm the configured local credentials and refresh the page.</p></div>';
+  }
+ }finally{sessionPending=false;}
+}
 let operationsResult=null,operationsPending=false,operationsError='',operationsGeneration=0;
 let state=null,page='overview',running=false,side='buy',range=100,filter='all',query='',stress=10;
 let busy=false,polling=false,orderId=null,displayedPrice=null,revision=0;
@@ -37,7 +62,7 @@ function receiveSnapshot(next,label){
  $('#connection').textContent=label;$('#connection').classList.remove('neg');
 }
 async function refresh(){
- if(busy||polling)return;polling=true;const started=revision;
+ if(!session||busy||polling)return;polling=true;const started=revision;
  try{const next=await api(compactPortfolio);if(busy||started!==revision)return;receiveSnapshot(next,'DATABASE CONNECTED');}
  catch(e){if(busy||started!==revision)return;$('#connection').textContent='CONNECTION LOST';$('#connection').classList.add('neg');if(!state)$('#content').innerHTML='<div class="panel bodypad"><h2>Backend unavailable</h2><p>Start the Spring Boot application and reload. '+safe(e.message)+'</p></div>';}
  finally{polling=false;}
@@ -325,8 +350,8 @@ document.addEventListener('click',async e=>{let b=e.target.closest('button');if(
 document.addEventListener('submit',e=>{if(e.target.id==='limitForm'){e.preventDefault();placeLimitOrder()}if(e.target.id==='allocationForm'){e.preventDefault();loadAllocation()}});
 document.addEventListener('change',e=>{if(e.target.id==='limitFilter'){limitFilter=e.target.value;loadLimitPage(true)}if(e.target.dataset.limitField){limitDraft[e.target.dataset.limitField]=e.target.value;limitId=null;}if(e.target.id==='filter'){filter=e.target.value;loadLedger(true)}if(e.target.id==='search'){query=e.target.value;loadLedger(true)}if(e.target.id==='vol'){command('/feed',{method:'PUT',body:JSON.stringify({volatility:Number(e.target.value)})})}});
 document.addEventListener('input',e=>{if(e.target.dataset.allocationSymbol){allocationDraft[e.target.dataset.allocationSymbol]=e.target.value;allocationResult=null;allocationError='';allocationGeneration++;const results=$('#allocationResults');if(results)results.textContent='Targets changed; calculate a new preview.';}if(e.target.dataset.limitField){limitDraft[e.target.dataset.limitField]=e.target.value;limitId=null;}if(e.target.id==='reportFrom'||e.target.id==='reportTo'){if(e.target.id==='reportFrom')reportFrom=e.target.value;else reportTo=e.target.value;clearExecutionReport();const node=$('#executionReportResult');if(node)node.textContent='Range changed; calculate a new report.';const button=$('[data-execution-report]');if(button){button.disabled=false;button.textContent='Calculate report';}}if(e.target.dataset.projectionInput)projectionSettings[e.target.dataset.projectionInput]=e.target.value;if(e.target.id==='scenarioDefault')scenarioDefault=e.target.value;if(e.target.dataset.sector)sectorOverrides[e.target.dataset.sector]=e.target.value;});
-setInterval(()=>{if(!snapshotStream.fresh())refresh()},2500);
+setInterval(()=>{if(!session){initializeSession();return}if(!snapshotStream.fresh())refresh()},2500);
 setInterval(()=>{if(page==='operations'&&!document.hidden&&!busy)loadOperations()},15000);
 window.addEventListener('pagehide',()=>snapshotStream.stop());
-window.addEventListener('pageshow',event=>{if(event.persisted)snapshotStream.start()});
-refresh();snapshotStream.start();
+window.addEventListener('pageshow',event=>{if(event.persisted)initializeSession()});
+initializeSession();
