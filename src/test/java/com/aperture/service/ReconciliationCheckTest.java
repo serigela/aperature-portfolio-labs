@@ -11,11 +11,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(properties={
     "spring.datasource.url=jdbc:h2:mem:reconciliation_check;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
-    "aperture.feed-enabled=false"
+    "aperture.feed-enabled=false","aperture.reconciliation-ms=3600000"
 })
 class ReconciliationCheckTest {
     @Autowired PortfolioService portfolio;
     @Autowired JdbcTemplate db;
+    @Autowired ReconciliationMonitor monitor;
     @BeforeEach void reset(){portfolio.reset();}
 
     @Test void capturesBothAuditsAtOneAccountVersionWithoutMutation(){
@@ -35,6 +36,12 @@ class ReconciliationCheckTest {
         assertEquals(ReconciliationCheck.Outcome.MISMATCH,result.outcome());
         assertEquals(Boolean.FALSE,result.ledgerReconciled());
         assertEquals(Boolean.TRUE,result.ordersReconciled());
+    }
+    @Test void committedDemoResetInvalidatesCachedObservation(){
+        monitor.check();
+        assertEquals(ReconciliationMonitor.Status.PASS,monitor.view().observation().status());
+        portfolio.reset();
+        assertEquals(ReconciliationMonitor.Status.NOT_RUN,monitor.view().observation().status());
     }
     @Test void refusesToClaimSuccessAboveReplayBudget(){
         db.update("UPDATE account SET seq=? WHERE id=1",ReconciliationCheck.MAX_FILLS+1);

@@ -8,6 +8,7 @@ import com.aperture.domain.PortfolioMath;
 import com.aperture.domain.PortfolioMath.Position;
 import com.aperture.domain.PortfolioMath.Side;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -20,7 +21,12 @@ import java.util.stream.Collectors;
 public class PortfolioService implements ApplicationRunner {
     private final JdbcTemplate db;
     private final LimitOrderBook limitOrders;
-    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders) { this.db = db;this.limitOrders=limitOrders; }
+    private final ApplicationEventPublisher events;
+    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders,ApplicationEventPublisher events) {
+        this.db=db;this.limitOrders=limitOrders;this.events=events;
+    }
+
+    public record DemoReset() {}
 
     public record Account(long cash, long realized, long seq, long tick, boolean running, double volatility) {}
     public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
@@ -283,6 +289,7 @@ public class PortfolioService implements ApplicationRunner {
         limitOrders.clear();
         db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
         db.update("DELETE FROM quote");seed();
+        events.publishEvent(new DemoReset());
     }
     /** One account lock for both audits. Never label a truncated ledger as reconciled. */
     @Transactional

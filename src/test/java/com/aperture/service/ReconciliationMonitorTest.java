@@ -33,6 +33,18 @@ class ReconciliationMonitorTest {
         assertEquals(1,meters.get("aperture.reconciliation.duration").tag("outcome","ERROR").timer().count());
     }
 
+    @Test void committedResetInvalidatesEvenAnInFlightPreResetSample(){
+        var portfolio=mock(PortfolioService.class);
+        var monitor=new ReconciliationMonitor(portfolio,new SimpleMeterRegistry(),true,60000);
+        when(portfolio.reconciliationCheck()).thenAnswer(invocation->{
+            monitor.resetCommitted(new PortfolioService.DemoReset());
+            return ReconciliationCheck.examined(42,10,10,0,true,true);
+        });
+        monitor.check();
+        assertEquals(ReconciliationMonitor.Status.NOT_RUN,monitor.view().observation().status());
+        assertNull(monitor.view().observation().check());
+    }
+
     @Test void disabledMonitorNeverReadsDatabase(){
         var portfolio=mock(PortfolioService.class);
         var meters=new SimpleMeterRegistry();
