@@ -1,6 +1,11 @@
 package com.aperture.security;
 
 import java.nio.charset.StandardCharsets;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.aperture.service.PortfolioService;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import static org.junit.jupiter.api.Assertions.*;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +23,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class LocalSecurityApiTest {
     @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired PortfolioService portfolio;
     static String basic(String user,String password){
         return "Basic "+Base64.getEncoder().encodeToString((user+":"+password).getBytes(StandardCharsets.UTF_8));
     }
@@ -48,6 +55,49 @@ class LocalSecurityApiTest {
             .andExpect(jsonPath("$.canMutate").value(true))
             .andExpect(jsonPath("$.canInspectActuator").value(true))
             .andExpect(jsonPath("$.password").doesNotExist());
+    }
+    private record Token(MockHttpSession session,String header,String value) {}
+    private Token token(String authorization)throws Exception{
+        var result=mvc.perform(get("/api/session").header("Authorization",authorization))
+            .andExpect(status().isOk()).andReturn();
+        var body=json.readTree(result.getResponse().getContentAsString());
+        return new Token((MockHttpSession)result.getRequest().getSession(false),
+            body.get("csrfHeader").asText(),body.get("csrfToken").asText());
+    }
+    private MockHttpServletRequestBuilder authorized(MockHttpServletRequestBuilder request,String authorization,Token token){
+        return request.session(token.session()).header("Authorization",authorization).header(token.header(),token.value());
+    }
+    @Test void observerCannotMutateEvenWithValidTokenButCanCalculateReadOnlyPreviews() throws Exception{
+        var before=portfolio.snapshot();
+        var token=token(OBSERVER);
+        mvc.perform(authorized(post("/api/orders"),OBSERVER,token).contentType("application/json")
+            .content("{\"id\":\"observer-denied\",\"symbol\":\"AAPL\",\"side\":\"buy\",\"qty\":1}"))
+            .andExpect(status().isForbidden());
+        mvc.perform(authorized(post("/api/limit-orders"),OBSERVER,token).contentType("application/json")
+            .content("{\"id\":\"observer-limit\",\"symbol\":\"AAPL\",\"side\":\"buy\",\"quantity\":1,\"limitPrice\":1}"))
+            .andExpect(status().isForbidden());
+        mvc.perform(authorized(post("/api/limit-orders/not-real/cancel"),OBSERVER,token)).andExpect(status().isForbidden());
+        mvc.perform(authorized(put("/api/feed"),OBSERVER,token).contentType("application/json")
+            .content("{\"running\":false}")).andExpect(status().isForbidden());
+        mvc.perform(authorized(post("/api/reset"),OBSERVER,token).header("X-Confirm-Reset","RESET-DEMO")).andExpect(status().isForbidden());
+        mvc.perform(authorized(post("/api/rebalance/preview"),OBSERVER,token).contentType("application/json")
+            .content("{\"weights\":{}}")).andExpect(status().isOk());
+        mvc.perform(authorized(post("/api/risk/stress"),OBSERVER,token).contentType("application/json")
+            .content("{\"defaultBps\":-100,\"sectorShocks\":{}}")).andExpect(status().isOk());
+        assertEquals(before,portfolio.snapshot());
+    }
+    @Test void ownerCanTradeWithTokenButCannotUseTokenFromAnotherSession() throws Exception{
+        var token=token(OWNER);
+        var unrelated=token(OWNER);
+        var before=portfolio.snapshot();
+        String order="{\"id\":\"owner-allowed\",\"symbol\":\"AAPL\",\"side\":\"buy\",\"qty\":1}";
+        mvc.perform(post("/api/orders").session(unrelated.session()).header("Authorization",OWNER)
+            .header(token.header(),token.value()).contentType("application/json").content(order))
+            .andExpect(status().isForbidden());
+        assertEquals(before,portfolio.snapshot());
+        mvc.perform(authorized(post("/api/orders"),OWNER,token).contentType("application/json").content(order))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FILLED"));
+        assertEquals(before.seq()+1,portfolio.snapshot().seq());
     }
     @Test void evenOwnerCannotSubmitWithoutCsrfToken() throws Exception{
         mvc.perform(post("/api/reset").header("Authorization",OWNER).header("X-Confirm-Reset","RESET-DEMO"))
