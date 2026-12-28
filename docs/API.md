@@ -129,3 +129,11 @@ The read-only response captures one consistent account lock snapshot (tick, seq,
 - HTTP 400 for invalid targets or unusable snapshot; response uses Cache-Control: no-store. UI identifies historical previews when the observed tick or ledger sequence changes.
 
 Learning workflow: open Rebalance planner, enter fictional target percentages that total at most 100%, preview the projected allocations, and compare cash and drift. Change a target and recompute. Run ledger reconciliation afterward to confirm that previewing never changes balances or trades.
+
+## Local operations diagnostics
+
+`GET /api/operations/reconciliation` returns the latest in-memory scheduled observation without querying the database. `observation.status` is NOT_RUN, DISABLED, PASS, MISMATCH, CAPACITY or ERROR. `observation.completedAtMs` is the completion time in Unix milliseconds (null before any attempt). `observation.check` is null for disabled, not-run or failed attempts; otherwise it contains asOfTick, asOfSeq, outcome, fillCount, orderCount, ledgerReconciled and ordersReconciled. CAPACITY means at least one full check exceeded the 25,000-record replay budget; the counts and verdicts are null, not zero or successful.
+
+Both completed checks use one consistent account lock and never mutate the account. `observedAtMs` is server response time; `staleAfterMs` is twice the configured interval, and `stale` indicates the latest observation is older than that window. The result is historical, not a guarantee of current balances. A successful demo reset invalidates the cached result after commit; the next scheduled check creates a fresh observation.
+
+API responses carry `Cache-Control: no-store` and a server-generated `X-Request-Id` (distinct from caller-provided idempotency IDs). Browser mutations carrying a cross-origin Origin or cross-site/same-site Fetch Metadata are rejected with 403. Same-origin browser requests and local CLI requests with no Origin remain supported. These guards are not account authentication or a complete production security boundary.

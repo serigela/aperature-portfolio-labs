@@ -131,3 +131,7 @@ The **Cost basis & lots** workspace replays up to 25,000 executions in sequence,
 ### Persistent limit orders
 
 The **Limit orders** workspace supports whole-share conditional buys and sells, cancellation, status and filtered history, and a separate reconciliation against recorded fills. Orders survive restarts, match in submission order on active synthetic ticks, and use the same exact-cent accounting path as market execution. Funds are not reserved, and an eligible order can be rejected if cash or inventory has changed. No actual brokerage or real exchange execution is involved.
+
+### Operations console
+
+The **Operations** workspace displays the latest scheduled, bounded reconciliation of the account ledger and conditional-order book. It distinguishes successful, mismatched, disabled, not-yet-run, capacity-limited, failed and stale observations. Checks run every 60 seconds by default (first check after one interval); use the configuration described in [operations runbook](docs/OPERATIONS.md) for local experiments. API responses carry server-generated request correlation IDs and disable caching. These controls do not add authentication, account isolation or production readiness.
