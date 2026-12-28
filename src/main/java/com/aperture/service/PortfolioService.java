@@ -2,10 +2,13 @@ package com.aperture.service;
 
 import com.aperture.domain.Instrument;
 import com.aperture.domain.LimitOrder;
+import com.aperture.domain.LedgerReconciliation;
+import com.aperture.domain.ReconciliationCheck;
 import com.aperture.domain.PortfolioMath;
 import com.aperture.domain.PortfolioMath.Position;
 import com.aperture.domain.PortfolioMath.Side;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -18,7 +21,12 @@ import java.util.stream.Collectors;
 public class PortfolioService implements ApplicationRunner {
     private final JdbcTemplate db;
     private final LimitOrderBook limitOrders;
-    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders) { this.db = db;this.limitOrders=limitOrders; }
+    private final ApplicationEventPublisher events;
+    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders,ApplicationEventPublisher events) {
+        this.db=db;this.limitOrders=limitOrders;this.events=events;
+    }
+
+    public record DemoReset() {}
 
     public record Account(long cash, long realized, long seq, long tick, boolean running, double volatility) {}
     public record Order(String id, String symbol, Side side, long qty, Long expectedPrice) {}
@@ -160,6 +168,9 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public com.aperture.domain.LimitOrderAudit.Result auditLimits(){
         account();
+        return auditLimitsLocked();
+    }
+    private com.aperture.domain.LimitOrderAudit.Result auditLimitsLocked(){
         var orders=limitOrders.all();
         var fills=db.query("SELECT f.* FROM trade_fill f JOIN limit_order l ON f.request_id=l.request_id ORDER BY f.seq",this::mapTrade)
             .stream().map(t->new com.aperture.domain.LimitOrderAudit.Fill(t.id(),t.seq(),t.symbol(),t.side(),t.qty(),t.price())).toList();
@@ -278,36 +289,35 @@ public class PortfolioService implements ApplicationRunner {
         limitOrders.clear();
         db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
         db.update("DELETE FROM quote");seed();
+        events.publishEvent(new DemoReset());
+    }
+    /** One account lock for both audits. Never label a truncated ledger as reconciled. */
+    @Transactional
+    public ReconciliationCheck reconciliationCheck(){
+        Account a=account();
+        if(a.seq()>ReconciliationCheck.MAX_FILLS||limitOrders.count()>LimitOrder.MAX_RETAINED)
+            return ReconciliationCheck.capacity(a.tick(),a.seq());
+        var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq LIMIT ?",this::mapTrade,ReconciliationCheck.MAX_FILLS+1);
+        if(ledger.size()>ReconciliationCheck.MAX_FILLS)
+            return ReconciliationCheck.capacity(a.tick(),a.seq());
+        var accountAudit=reconcileLocked(a,ledger);
+        var orderAudit=auditLimitsLocked();
+        return ReconciliationCheck.examined(a.tick(),a.seq(),ledger.size(),orderAudit.orders(),
+            accountAudit.reconciled(),orderAudit.reconciled());
     }
     @Transactional
     public Audit reconcile(){
         Account a=account();
         var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq",this::mapTrade);
-        Map<String,Position> replay=new TreeMap<>();
-        var mismatches=new ArrayList<String>();
-        long cash=PortfolioMath.STARTING_CASH,realized=0;
-        long expectedSeq=1;
-        for(var t:ledger){
-            if(t.seq()!=expectedSeq) mismatches.add("Sequence gap: expected "+expectedSeq+", found "+t.seq());
-            expectedSeq=t.seq()+1;
-            PortfolioMath.Fill fill;
-            try {
-                fill=PortfolioMath.execute(cash,replay.getOrDefault(t.symbol,new Position(0,0)),t.side,t.qty,t.price);
-            } catch(IllegalArgumentException | ArithmeticException ex) {
-                mismatches.add("Invalid ledger fill "+t.id+": "+ex.getMessage());
-                return new Audit(false,cash,a.cash,realized,a.realized,ledger.size(),List.copyOf(mismatches));
-            }
-            cash=fill.cash();realized=Math.addExact(realized,fill.realized());
-            if(fill.position().qty()==0)replay.remove(t.symbol);else replay.put(t.symbol,fill.position());
-            if(fill.total()!=t.total || fill.realized()!=t.realized)mismatches.add("Fill "+t.id+" differs from replay");
-        }
-        if(cash!=a.cash)mismatches.add("Cash differs from ledger replay");
-        if(realized!=a.realized)mismatches.add("Realized P&L differs from ledger replay");
-        if(!replay.equals(positions()))mismatches.add("Positions differ from ledger replay");
-        if(ledger.size()!=a.seq)mismatches.add("Sequence count differs from ledger length");
-        if(expectedSeq-1!=a.seq)mismatches.add("Last ledger sequence differs from account sequence");
-        return new Audit(mismatches.isEmpty(),cash,a.cash,realized,a.realized,ledger.size(),mismatches);
+        return reconcileLocked(a,ledger);
     }
+    private Audit reconcileLocked(Account a,List<Transaction> ledger){
+        var executions=ledger.stream().map(t->new LedgerReconciliation.Execution(
+            t.id(),t.seq(),t.symbol(),t.side(),t.qty(),t.price(),t.total(),t.realized())).toList();
+        var result=LedgerReconciliation.replay(executions,a.cash(),a.realized(),a.seq(),positions());
+        return new Audit(result.reconciled(),result.cash(),a.cash(),result.realized(),a.realized(),ledger.size(),result.discrepancies());
+    }
+
     @Transactional
     public com.aperture.domain.StressScenario.Result stress(int defaultBps, Map<String,Integer> sectorShocks){
         var r=risk();

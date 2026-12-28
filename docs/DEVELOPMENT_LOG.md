@@ -20,3 +20,13 @@ Next: wire bounded ledger reads and stress scenarios into the dashboard; add acc
 - Cursor-backed ledger filters, loaded-row exports and refresh controls.
 - Server-calculated sector stress scenarios with per-sector overrides and exact basis points.
 - Added frontend pure helper tests and API contract checks. See branch CI for verified outcomes.
+
+## 2026-12-27 — Operations and reconciliation controls
+
+- Extracted deterministic replay and added a consistent bounded check across ledger and limit-order lifecycle.
+- Added scheduled cached observations, Micrometer outcome timing, local Operations workspace and post-commit reset invalidation.
+- Added request correlation, non-cacheable API headers, cross-origin browser mutation guard and bounded terminal JSON requests without automatic execution retry.
+- Added domain, service, HTTP and frontend tests; expanded JavaScript syntax checks and packaged smoke coverage.
+- Local verification: Node tests and syntax checks passed; packaged Java build and PostgreSQL integration require CI because this workspace has no Maven or JDK compiler. See the branch workflow for actual backend outcomes.
+
+Next: inspect CI, then prioritize authenticated account isolation, independent checkpointed ledger replay, and external alerting. No public deployment or real trading functionality.
