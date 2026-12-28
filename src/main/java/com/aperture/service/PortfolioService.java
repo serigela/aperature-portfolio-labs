@@ -2,6 +2,7 @@ package com.aperture.service;
 
 import com.aperture.domain.Instrument;
 import com.aperture.domain.LimitOrder;
+import com.aperture.domain.LedgerReconciliation;
 import com.aperture.domain.PortfolioMath;
 import com.aperture.domain.PortfolioMath.Position;
 import com.aperture.domain.PortfolioMath.Side;
@@ -283,31 +284,15 @@ public class PortfolioService implements ApplicationRunner {
     public Audit reconcile(){
         Account a=account();
         var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq",this::mapTrade);
-        Map<String,Position> replay=new TreeMap<>();
-        var mismatches=new ArrayList<String>();
-        long cash=PortfolioMath.STARTING_CASH,realized=0;
-        long expectedSeq=1;
-        for(var t:ledger){
-            if(t.seq()!=expectedSeq) mismatches.add("Sequence gap: expected "+expectedSeq+", found "+t.seq());
-            expectedSeq=t.seq()+1;
-            PortfolioMath.Fill fill;
-            try {
-                fill=PortfolioMath.execute(cash,replay.getOrDefault(t.symbol,new Position(0,0)),t.side,t.qty,t.price);
-            } catch(IllegalArgumentException | ArithmeticException ex) {
-                mismatches.add("Invalid ledger fill "+t.id+": "+ex.getMessage());
-                return new Audit(false,cash,a.cash,realized,a.realized,ledger.size(),List.copyOf(mismatches));
-            }
-            cash=fill.cash();realized=Math.addExact(realized,fill.realized());
-            if(fill.position().qty()==0)replay.remove(t.symbol);else replay.put(t.symbol,fill.position());
-            if(fill.total()!=t.total || fill.realized()!=t.realized)mismatches.add("Fill "+t.id+" differs from replay");
-        }
-        if(cash!=a.cash)mismatches.add("Cash differs from ledger replay");
-        if(realized!=a.realized)mismatches.add("Realized P&L differs from ledger replay");
-        if(!replay.equals(positions()))mismatches.add("Positions differ from ledger replay");
-        if(ledger.size()!=a.seq)mismatches.add("Sequence count differs from ledger length");
-        if(expectedSeq-1!=a.seq)mismatches.add("Last ledger sequence differs from account sequence");
-        return new Audit(mismatches.isEmpty(),cash,a.cash,realized,a.realized,ledger.size(),mismatches);
+        return reconcileLocked(a,ledger);
     }
+    private Audit reconcileLocked(Account a,List<Transaction> ledger){
+        var executions=ledger.stream().map(t->new LedgerReconciliation.Execution(
+            t.id(),t.seq(),t.symbol(),t.side(),t.qty(),t.price(),t.total(),t.realized())).toList();
+        var result=LedgerReconciliation.replay(executions,a.cash(),a.realized(),a.seq(),positions());
+        return new Audit(result.reconciled(),result.cash(),a.cash(),result.realized(),a.realized(),ledger.size(),result.discrepancies());
+    }
+
     @Transactional
     public com.aperture.domain.StressScenario.Result stress(int defaultBps, Map<String,Integer> sectorShocks){
         var r=risk();
