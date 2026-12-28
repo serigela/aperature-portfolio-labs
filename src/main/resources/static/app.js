@@ -1,3 +1,4 @@
+import {requestJson as api} from './api-client.js';
 import {allocationRequest,allocationFreshness} from './rebalance.js';
 import {rebalanceHtml} from './rebalance-view.js';
 import {assets,INITIAL,stats,value} from './analytics.js';
@@ -26,11 +27,6 @@ let benchmarkResult=null,benchmarkPending=false,benchmarkError='',benchmarkGener
 const compactPortfolio='/portfolio?includeTransactions=false';
 const money=n=>(n/100).toLocaleString('en-US',{style:'currency',currency:'USD'}), pct=n=>(100*n).toFixed(2)+'%', signed=n=>(n>=0?'+':'−')+money(Math.abs(n)), cls=n=>n>=0?'pos':'neg', signedPct=n=>(n>=0?'+':'')+pct(n), fmtTime=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const safe=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-async function api(path,options={}){
- const response=await fetch('/api'+path,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
- if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Server request failed ('+response.status+')');}
- return response.json();
-}
 function apply(next){state=next;running=next.running;$('#pause').textContent=running?'Ⅱ Pause feed':'▷ Resume feed';$('#feedLabel').textContent=running?'SIM FEED ACTIVE':'FEED PAUSED';$('#feedLabel').parentElement.classList.toggle('paused',!running);}
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',3500)}
 function receiveSnapshot(next,label){
