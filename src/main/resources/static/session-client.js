@@ -13,24 +13,30 @@ function validatedView(raw){
  return {mode:raw.mode,role:raw.role,username:demo?null:raw.username,canMutate:raw.canMutate,canInspectActuator:raw.canInspectActuator};
 }
 const previewPaths=new Set(['/risk/stress','/rebalance/preview']);
-export function createSessionClient({request=requestJson,onSession=()=>{}}={}){
+export function createSessionClient({request=requestJson,onSession=()=>{},onAccessLost=()=>{}}={}){
  async function readSession(options={}){
-  const raw=await request('/session',{signal:options.signal});
-  const view=validatedView(raw);
-  onSession(view); // The UI never receives the CSRF token or a password.
-  return {view,raw};
+  try{
+   const raw=await request('/session',{signal:options.signal});
+   const view=validatedView(raw);
+   onSession(view); // The UI never receives the CSRF token or a password.
+   return {view,raw};
+  }catch(error){onAccessLost(error);throw error;}
  }
  async function refreshSession(){return (await readSession()).view}
+ async function dispatch(path,options){
+  try{return await request(path,options)}
+  catch(error){if(error?.status===401)onAccessLost(error);throw error;}
+ }
  async function api(path,options={}){
   const method=(options.method??'GET').toUpperCase();
-  if(safeMethods.has(method))return request(path,options);
+  if(safeMethods.has(method))return dispatch(path,options);
   const {view,raw}=await readSession(options);
   const readOnlyPreview=method==='POST'&&previewPaths.has(path);
   if(!view.canMutate&&!readOnlyPreview)throw Error('Read-only observer access');
   const headers=new Headers(options.headers);
   if(view.mode==='LOCAL_AUTH')headers.set(raw.csrfHeader,raw.csrfToken);
   // Only a single attempt after session validation; never retry a mutation automatically.
-  return request(path,{...options,headers});
+  return dispatch(path,{...options,headers});
  }
  return {api,refreshSession};
 }

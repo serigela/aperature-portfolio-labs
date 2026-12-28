@@ -39,3 +39,14 @@ test('invalid session fails before dispatch and an ambiguous mutation response n
  const failed=createSessionClient({request:async(path)=>{calls++;if(path==='/session')return owner;throw Error('Request timed out')}});
  await assert.rejects(failed.api('/orders',{method:'POST'}),/timed out/);assert.equal(calls,3);
 });
+
+test('a 401 revokes capability state and a failed session read never sends a mutation',async()=>{
+ let lost=0,calls=0;
+ const client=createSessionClient({onAccessLost:()=>lost++,request:async(path)=>{
+  calls++;if(path==='/session')throw Error('unavailable');
+  throw Object.assign(Error('unauthorized'),{status:401});
+ }});
+ await assert.rejects(client.api('/portfolio'),/unauthorized/);
+ await assert.rejects(client.api('/reset',{method:'POST'}),/unavailable/);
+ assert.equal(lost,2);assert.equal(calls,2);
+});
