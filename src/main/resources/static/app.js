@@ -21,7 +21,13 @@ function applySession(next){
  $('#sessionLabel').textContent=next.mode==='DEMO'?'DEMO ACCESS':next.role==='OWNER'?'OWNER ACCESS':'READ-ONLY OBSERVER';
  $('#sessionIdentity').textContent=next.username??'Aperture User';
  $('#sessionDetail').textContent=next.mode==='DEMO'?'Local demo · authentication off':next.role==='OWNER'?'Shared paper account · owner':'Shared paper account · observer';
+ syncAccessControls();
+ if(!canMutate()&&$('#tradeDialog').open)$('#tradeDialog').close();
  if(changed&&state)render();
+}
+function syncAccessControls(){
+ const allowed=canMutate();
+ for(const control of $$('#newTrade,#pause,#reset,#vol,[data-trade]'))control.disabled=!allowed;
 }
 async function initializeSession(){
  if(sessionPending)return;
@@ -71,7 +77,7 @@ const snapshotStream=createSnapshotTransport({onSnapshot:next=>{
  if(busy)return false;
  revision++;receiveSnapshot(next,'LIVE STREAM');return true;
 }});
-async function command(path,options){if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){operationsGeneration++;operationsResult=null;operationsPending=false;operationsError='';allocationGeneration++;allocationResult=null;allocationPending=false;allocationError='';projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';benchmarkGeneration++;benchmarkResult=null;benchmarkPending=false;benchmarkError='';limitGeneration++;limitRows=[];limitCursor=null;limitLoading=false;limitError='';limitId=null;limitDraft.price='';limitAuditGeneration++;limitAuditResult=null;limitAuditPending=false;limitAuditError='';}render();if(path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(path.startsWith('/reset')&&page==='accounting')loadAccounting();if(path.startsWith('/reset')&&page==='performance')loadPerformance();if(path.startsWith('/reset')&&page==='benchmark')loadBenchmark();if(path.startsWith('/reset')&&page==='limits')loadLimitPage(true);if(path.startsWith('/reset')&&page==='operations')loadOperations()}catch(e){toast(e.message)}finally{busy=false;snapshotStream.start()}}
+async function command(path,options){if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){operationsGeneration++;operationsResult=null;operationsPending=false;operationsError='';allocationGeneration++;allocationResult=null;allocationPending=false;allocationError='';projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';benchmarkGeneration++;benchmarkResult=null;benchmarkPending=false;benchmarkError='';limitGeneration++;limitRows=[];limitCursor=null;limitLoading=false;limitError='';limitId=null;limitDraft.price='';limitAuditGeneration++;limitAuditResult=null;limitAuditPending=false;limitAuditError='';}render();if(path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(path.startsWith('/reset')&&page==='accounting')loadAccounting();if(path.startsWith('/reset')&&page==='performance')loadPerformance();if(path.startsWith('/reset')&&page==='benchmark')loadBenchmark();if(path.startsWith('/reset')&&page==='limits')loadLimitPage(true);if(path.startsWith('/reset')&&page==='operations')loadOperations()}catch(e){toast(e.message)}finally{busy=false;snapshotStream.start()}}
 const titles={overview:'Overview',holdings:'Holdings',market:'Market watch',transactions:'Transactions',limits:'Limit orders',accounting:'Cost basis & lots',performance:'Performance',benchmark:'Benchmark',rebalance:'Rebalance planner',risk:'Risk analytics',operations:'Operations',architecture:'Engineering guide'};
 function title(h,description,actions=''){return '<div class="titlebar"><div><div class="eyebrow">PORTFOLIO / USD</div><h1>'+h+'</h1><p>'+description+'</p></div>'+actions+'</div>'}
 function kpi(label,num,detail,c=''){return '<div class="panel kpi"><div class="kpi-label">'+label+'</div><div class="kpi-value '+c+'">'+num+'</div><div class="kpi-detail">'+detail+'</div></div>'}
@@ -223,13 +229,13 @@ async function loadAllocation(){
  finally{if(generation===allocationGeneration){allocationPending=false;if(page==='rebalance')render();}}
 }
 function limits(){
- const disabled=limitPlacing?'disabled':'';
+ const disabled=limitPlacing||!canMutate()?'disabled':'';
  const options=assets.map(a=>'<option value="'+a.symbol+'" '+(limitDraft.symbol===a.symbol?'selected':'')+'>'+a.symbol+'</option>').join('');
- const form='<div class="panel section">'+panelHead('New conditional order','Evaluated on the next eligible active synthetic tick')+'<div class="bodypad"><form id="limitForm"><div class="grid"><label>Instrument<select data-limit-field="symbol" '+disabled+'>'+options+'</select></label><label>Side<select data-limit-field="side" '+disabled+'><option value="buy" '+(limitDraft.side==='buy'?'selected':'')+'>Buy</option><option value="sell" '+(limitDraft.side==='sell'?'selected':'')+'>Sell</option></select></label><label>Shares<input data-limit-field="quantity" type="number" min="1" max="100000" step="1" value="'+safe(limitDraft.quantity)+'" required '+disabled+'></label><label>Limit price (USD)<input data-limit-field="price" inputmode="decimal" value="'+safe(limitDraft.price)+'" placeholder="190.00" required '+disabled+'></label></div><button type="submit" class="primary" '+disabled+'>'+(limitPlacing?'Submitting…':'Place limit order')+'</button></form><p>Buy at or below your limit; sell at or above. No funds or shares are reserved. A triggered order may be rejected if balances have changed.</p></div></div>';
+ const form='<div class="panel section">'+panelHead('New conditional order','Evaluated on the next eligible active synthetic tick')+'<div class="bodypad"><form id="limitForm"><div class="grid"><label>Instrument<select data-limit-field="symbol" '+disabled+'>'+options+'</select></label><label>Side<select data-limit-field="side" '+disabled+'><option value="buy" '+(limitDraft.side==='buy'?'selected':'')+'>Buy</option><option value="sell" '+(limitDraft.side==='sell'?'selected':'')+'>Sell</option></select></label><label>Shares<input data-limit-field="quantity" type="number" min="1" max="100000" step="1" value="'+safe(limitDraft.quantity)+'" required '+disabled+'></label><label>Limit price (USD)<input data-limit-field="price" inputmode="decimal" value="'+safe(limitDraft.price)+'" placeholder="190.00" required '+disabled+'></label></div><button type="submit" class="primary" '+disabled+'>'+(!canMutate()?'Observer access · read only':limitPlacing?'Submitting…':'Place limit order')+'</button></form><p>Buy at or below your limit; sell at or above. No funds or shares are reserved. A triggered order may be rejected if balances have changed.</p></div></div>';
  const statuses=['all','OPEN','FILLED','CANCELLED','REJECTED'].map(s=>'<option value="'+s+'" '+(s===limitFilter?'selected':'')+'>'+s+'</option>').join('');
  return title('Limit orders','Persistent simulated conditional orders and lifecycle history','<div class="controls"><button data-limit-refresh>Refresh orders</button><button data-limit-audit '+(limitAuditPending?'disabled':'')+'>'+(limitAuditPending?'Reconciling…':'Audit order book')+'</button></div>')+form+(limitAuditError?'<div class="panel bodypad neg" role="alert">'+safe(limitAuditError)+'</div>':limitAuditResult?limitAuditHtml(limitAuditResult):'')+
  '<div class="panel section">'+panelHead('Conditional order book','Refresh to see newly triggered orders','<select id="limitFilter" aria-label="Limit order status">'+statuses+'</select>')+
- (limitError?'<div class="bodypad neg" role="alert">'+safe(limitError)+'</div>':'')+limitTable(limitRows)+'<div class="table-bottom"><button data-limit-more '+(!limitCursor||limitLoading?'disabled':'')+'>'+(limitLoading?'Loading…':'Load older orders')+'</button></div></div>';
+ (limitError?'<div class="bodypad neg" role="alert">'+safe(limitError)+'</div>':'')+limitTable(limitRows,canMutate())+'<div class="table-bottom"><button data-limit-more '+(!limitCursor||limitLoading?'disabled':'')+'>'+(limitLoading?'Loading…':'Load older orders')+'</button></div></div>';
 }
 async function loadLimitAudit(){
  if(limitAuditPending)return;
@@ -248,6 +254,7 @@ async function loadLimitPage(reset=false){
  finally{if(generation===limitGeneration){limitLoading=false;if(page==='limits')render();}}
 }
 async function placeLimitOrder(){
+ if(!canMutate()){toast('Owner access required');return}
  if(limitPlacing||busy)return;
  limitPlacing=true;limitId=limitId||crypto.randomUUID();render();
  try{
@@ -257,6 +264,7 @@ async function placeLimitOrder(){
  finally{limitPlacing=false;if(page==='limits')render();}
 }
 async function cancelLimitOrder(id,button){
+ if(!canMutate()){toast('Owner access required');return}
  button.disabled=true;
  try{await api('/limit-orders/'+encodeURIComponent(id)+'/cancel',{method:'POST'});toast('Limit order cancelled');loadLimitPage(true);}
  catch(e){toast(e.message)}finally{button.disabled=false;}
@@ -264,7 +272,7 @@ async function cancelLimitOrder(id,button){
 function operations(){
  return title('Operations','Read-only reconciliation and service diagnostics.','<button data-operations-refresh '+(operationsPending?'disabled':'')+'>Refresh status</button>')+
  '<div id="operationsResult" aria-live="polite">'+operationsResultHtml()+'</div>'+
- '<div class="panel bodypad"><h2>Inspect service metrics</h2><p>Use the local Actuator endpoints to examine availability and reconciliation timing.</p><div class="controls"><a href="/actuator/health" target="_blank" rel="noopener noreferrer">Health</a><a href="/actuator/metrics" target="_blank" rel="noopener noreferrer">Metrics</a><button data-go="transactions">Ledger reconciliation</button><button data-go="limits">Order book audit</button></div></div>';
+ '<div class="panel bodypad"><h2>Inspect service metrics</h2><p>Use the local Actuator endpoints to examine availability and reconciliation timing.</p><div class="controls">'+(session?.canInspectActuator?'<a href="/actuator/health" target="_blank" rel="noopener noreferrer">Health</a><a href="/actuator/metrics" target="_blank" rel="noopener noreferrer">Metrics</a>':'')+'<button data-go="transactions">Ledger reconciliation</button><button data-go="limits">Order book audit</button></div></div>';
 }
 function operationsResultHtml(){
  if(operationsError)return '<div class="panel bodypad neg" role="alert">'+safe(operationsError)+'</div>';
@@ -284,7 +292,7 @@ async function loadOperations(){
  catch(e){if(generation===operationsGeneration){operationsResult=null;operationsError=e.message;}}
  finally{if(generation===operationsGeneration){operationsPending=false;if(page==='operations')updateOperations();}}
 }
-function render(){if(!state)return;ticker();let s=stats(state);$('#crumb').textContent=titles[page];$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#content').innerHTML=page==='overview'?overview(s):page==='holdings'?title('Holdings','Your open positions, average cost and unrealized returns.')+'<div class="grid kpis">'+kpi('Invested market value',money(s.market),s.rows.length+' open positions')+kpi('Cost basis',money(s.cost),'Remaining acquisition cost')+kpi('Unrealized P&L',signed(s.unrealized),'At current quotes',cls(s.unrealized))+kpi('Cash',money(state.cash),'Available for simulated orders')+'</div><div class="panel">'+panelHead('Positions')+holdings(s)+'</div>':page==='market'?market():page==='transactions'?transactions():page==='limits'?limits():page==='accounting'?accounting():page==='performance'?performance():page==='benchmark'?benchmark():page==='rebalance'?rebalance():page==='risk'?risk(s):page==='operations'?operations():guide();if($('#tradeDialog').open)orderSummary();}
+function render(){if(!state)return;ticker();let s=stats(state);$('#crumb').textContent=titles[page];$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#content').innerHTML=page==='overview'?overview(s):page==='holdings'?title('Holdings','Your open positions, average cost and unrealized returns.')+'<div class="grid kpis">'+kpi('Invested market value',money(s.market),s.rows.length+' open positions')+kpi('Cost basis',money(s.cost),'Remaining acquisition cost')+kpi('Unrealized P&L',signed(s.unrealized),'At current quotes',cls(s.unrealized))+kpi('Cash',money(state.cash),'Available for simulated orders')+'</div><div class="panel">'+panelHead('Positions')+holdings(s)+'</div>':page==='market'?market():page==='transactions'?transactions():page==='limits'?limits():page==='accounting'?accounting():page==='performance'?performance():page==='benchmark'?benchmark():page==='rebalance'?rebalance():page==='risk'?risk(s):page==='operations'?operations():guide();syncAccessControls();if($('#tradeDialog').open)orderSummary();}
 async function loadLedger(reset=false){
  if(ledgerPending&&!reset)return;
  const token=++ledgerRequest;
@@ -330,22 +338,22 @@ async function reviewOrder(){
  finally{if(generation===reviewGeneration){reviewPending=false;if($('#tradeDialog').open)orderSummary();}}
 }
 function setSide(s){if(side!==s){orderId=crypto.randomUUID();clearReview();}side=s;$$('[data-side]').forEach(b=>b.classList.toggle('selected',b.dataset.side===s));$('#submitTrade').textContent='Execute simulated '+s;$('#orderError').textContent='';orderSummary()}
-function openTrade(symbol='AAPL'){if(!state){toast('Waiting for backend');return;}orderId=crypto.randomUUID();clearReview();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
+function openTrade(symbol='AAPL'){if(!canMutate()){toast('Owner access required');return}if(!state){toast('Waiting for backend');return;}orderId=crypto.randomUUID();clearReview();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
 $('#newTrade').onclick=()=>openTrade();$('#closeTrade').onclick=()=>$('#tradeDialog').close();
 function editDraft(){orderId=crypto.randomUUID();clearReview();$('#orderError').textContent='';orderSummary()}
 $('#symbol').onchange=editDraft;$('#qty').oninput=editDraft;
 $('#previewTrade').onclick=reviewOrder;
 $('#maxTrade').onclick=()=>{if(!state||busy)return;const d=orderDraft(),max=estimatedMaximum({cash:state.cash,held:state.positions[d.symbol]?.qty||0,price:state.quotes[d.symbol],side});if(max>0){$('#qty').value=max;editDraft();}};
 $('#tradeDialog').addEventListener('close',clearReview);
-$('#tradeForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;revision++;snapshotStream.stop();$('#submitTrade').disabled=true;$('#orderError').textContent='';
+$('#tradeForm').onsubmit=async e=>{e.preventDefault();if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();$('#submitTrade').disabled=true;$('#orderError').textContent='';
  try{let symbol=$('#symbol').value,qty=Number($('#qty').value);const fill=await api('/orders',{method:'POST',body:JSON.stringify({symbol,qty,side,id:orderId,expectedPrice:displayedPrice})});const confirmation=fill.side.toUpperCase()+' '+fill.qty+' '+fill.symbol+' filled at '+money(fill.price);
  $('#tradeDialog').close();toast(confirmation);
  try{apply(await api(compactPortfolio));render();if(page==='transactions')loadLedger(true);}
  catch{toast(confirmation+' · portfolio refresh pending');}}
  catch(e){$('#orderError').textContent=e.message+' — retry the same unchanged ticket if the response was lost.';clearReview();try{apply(await api(compactPortfolio));orderSummary()}catch{}}
  finally{busy=false;$('#submitTrade').disabled=false;if($('#tradeDialog').open)orderSummary();snapshotStream.start()}};
-$('#pause').onclick=()=>{if(state)command('/feed?includeTransactions=false',{method:'PUT',body:JSON.stringify({running:!running})})};
-$('#reset').onclick=()=>{if(state&&confirm('Reset all demo orders and holdings?'))command('/reset?includeTransactions=false',{method:'POST',headers:{'X-Confirm-Reset':'RESET-DEMO'}})};
+$('#pause').onclick=()=>{if(state&&canMutate())command('/feed?includeTransactions=false',{method:'PUT',body:JSON.stringify({running:!running})})};
+$('#reset').onclick=()=>{if(state&&canMutate()&&confirm('Reset all demo orders and holdings?'))command('/reset?includeTransactions=false',{method:'POST',headers:{'X-Confirm-Reset':'RESET-DEMO'}})};
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.page)go(b.dataset.page);if(b.dataset.go)go(b.dataset.go);if(b.dataset.trade)openTrade(b.dataset.trade);if(b.dataset.side)setSide(b.dataset.side);if(b.dataset.range){range=Number(b.dataset.range);render()}if(b.hasAttribute('data-audit')){b.disabled=true;try{const a=await api('/audit');const node=$('#auditResult');if(node)node.innerHTML='<div class="panel bodypad section"><h2 class="'+(a.reconciled?'pos':'neg')+'">'+(a.reconciled?'Ledger reconciled':'Reconciliation discrepancies')+'</h2><p>'+a.fillCount+' fills replayed · Ledger cash '+money(a.ledgerCash)+' · Stored cash '+money(a.storedCash)+'</p><p>'+a.discrepancies.map(safe).join(' · ')+'</p></div>'}catch(e){toast(e.message)}finally{b.disabled=false}}if(b.hasAttribute('data-limit-audit'))loadLimitAudit();if(b.hasAttribute('data-limit-refresh'))loadLimitPage(true);if(b.hasAttribute('data-limit-more'))loadLimitPage(false);if(b.dataset.limitCancel)cancelLimitOrder(b.dataset.limitCancel,b);if(b.hasAttribute('data-operations-refresh'))loadOperations();if(b.hasAttribute('data-benchmark-refresh'))loadBenchmark();if(b.hasAttribute('data-performance-refresh'))loadPerformance();if(b.hasAttribute('data-accounting-refresh'))loadAccounting();if(b.hasAttribute('data-scenario'))runScenario();if(b.hasAttribute('data-projection'))runProjection();if(b.hasAttribute('data-ledger-refresh'))loadLedger(true);if(b.hasAttribute('data-ledger-more'))loadLedger(false);if(b.hasAttribute('data-execution-report'))loadExecutionReport();if(b.hasAttribute('data-export-all'))exportAllExecutions(b);if(b.hasAttribute('data-export')){let url=URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)],{type:'text/csv'})),a=document.createElement('a');a.href=url;a.download='aperture-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}});
 document.addEventListener('submit',e=>{if(e.target.id==='limitForm'){e.preventDefault();placeLimitOrder()}if(e.target.id==='allocationForm'){e.preventDefault();loadAllocation()}});
 document.addEventListener('change',e=>{if(e.target.id==='limitFilter'){limitFilter=e.target.value;loadLimitPage(true)}if(e.target.dataset.limitField){limitDraft[e.target.dataset.limitField]=e.target.value;limitId=null;}if(e.target.id==='filter'){filter=e.target.value;loadLedger(true)}if(e.target.id==='search'){query=e.target.value;loadLedger(true)}if(e.target.id==='vol'){command('/feed',{method:'PUT',body:JSON.stringify({volatility:Number(e.target.value)})})}});

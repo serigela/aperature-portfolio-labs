@@ -10,3 +10,8 @@ test('only open orders render cancel buttons and identifiers are escaped',()=>{
 test('audit handles discrepancy text safely',()=>{
  assert.match(limitAuditHtml({reconciled:false,orders:1,open:0,filled:1,cancelled:0,rejected:0,mismatchCount:1,discrepancies:['<bad>']}),/&lt;bad&gt;/);
 });
+
+test('observer can inspect open orders without a cancellation control',()=>{
+ const html=limitTable([{orderSeq:1,symbol:'AAPL',side:'buy',quantity:1,limitPrice:1234,reason:null,fillSeq:null,id:'open',status:'OPEN'}],false);
+ assert.match(html,/OPEN/);assert.doesNotMatch(html,/data-limit-cancel/);
+});
