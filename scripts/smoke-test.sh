@@ -4,18 +4,30 @@ export PORT=18080
 export SERVER_ADDRESS=127.0.0.1
 export DATABASE_URL='jdbc:h2:mem:smoke;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1'
 export FEED_ENABLED=false
-java -jar target/portfolio-lab-1.0.0.jar > /tmp/aperture-smoke.log 2>&1 &
+export RECONCILIATION_ENABLED=false
+log=$(mktemp)
+headers=$(mktemp)
+java -jar target/portfolio-lab-1.0.0.jar > "$log" 2>&1 &
 pid=$!
-trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -f "$log" "$headers"' EXIT
 base=http://127.0.0.1:18080
 ready=false
 for i in $(seq 1 60); do
   if curl -fsS "$base/actuator/health" >/dev/null 2>&1; then ready=true; break; fi
-  if ! kill -0 "$pid" 2>/dev/null; then cat /tmp/aperture-smoke.log; exit 1; fi
+  if ! kill -0 "$pid" 2>/dev/null; then cat "$log"; exit 1; fi
   sleep 1
 done
-if [[ "$ready" != true ]]; then cat /tmp/aperture-smoke.log; exit 1; fi
-curl -fsS "$base/" | grep -q 'Limit orders'
+if [[ "$ready" != true ]]; then cat "$log"; exit 1; fi
+index=$(curl -fsS "$base/")
+grep -q 'Limit orders' <<< "$index"
+grep -q 'Operations' <<< "$index"
+curl -fsS "$base/operations-view.js" >/dev/null
+curl -fsS "$base/api-client.js" >/dev/null
+curl -fsS -D "$headers" "$base/api/operations/reconciliation" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["observation"]["status"]=="DISABLED" and not x["stale"]'
+grep -Eiq '^X-Request-Id: [0-9a-f-]{36}' "$headers"
+grep -Eiq '^Cache-Control: no-store' "$headers"
+grep -Eiq '^X-Content-Type-Options: nosniff' "$headers"
+test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://example.invalid' "$base/api/reset")" = 403
 curl -fsS "$base/limit-orders.js" >/dev/null
 curl -fsS "$base/limit-order-view.js" >/dev/null
 curl -fsS "$base/api/portfolio?includeTransactions=false" | python3 -c 'import json,sys; assert json.load(sys.stdin)["cash"]>=0'
