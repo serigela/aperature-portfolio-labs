@@ -3,6 +3,7 @@ package com.aperture.service;
 import com.aperture.domain.Instrument;
 import com.aperture.domain.LimitOrder;
 import com.aperture.domain.LedgerReconciliation;
+import com.aperture.domain.ReconciliationCheck;
 import com.aperture.domain.PortfolioMath;
 import com.aperture.domain.PortfolioMath.Position;
 import com.aperture.domain.PortfolioMath.Side;
@@ -161,6 +162,9 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public com.aperture.domain.LimitOrderAudit.Result auditLimits(){
         account();
+        return auditLimitsLocked();
+    }
+    private com.aperture.domain.LimitOrderAudit.Result auditLimitsLocked(){
         var orders=limitOrders.all();
         var fills=db.query("SELECT f.* FROM trade_fill f JOIN limit_order l ON f.request_id=l.request_id ORDER BY f.seq",this::mapTrade)
             .stream().map(t->new com.aperture.domain.LimitOrderAudit.Fill(t.id(),t.seq(),t.symbol(),t.side(),t.qty(),t.price())).toList();
@@ -279,6 +283,20 @@ public class PortfolioService implements ApplicationRunner {
         limitOrders.clear();
         db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
         db.update("DELETE FROM quote");seed();
+    }
+    /** One account lock for both audits. Never label a truncated ledger as reconciled. */
+    @Transactional
+    public ReconciliationCheck reconciliationCheck(){
+        Account a=account();
+        if(a.seq()>ReconciliationCheck.MAX_FILLS||limitOrders.count()>LimitOrder.MAX_RETAINED)
+            return ReconciliationCheck.capacity(a.tick(),a.seq());
+        var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq LIMIT ?",this::mapTrade,ReconciliationCheck.MAX_FILLS+1);
+        if(ledger.size()>ReconciliationCheck.MAX_FILLS)
+            return ReconciliationCheck.capacity(a.tick(),a.seq());
+        var accountAudit=reconcileLocked(a,ledger);
+        var orderAudit=auditLimitsLocked();
+        return ReconciliationCheck.examined(a.tick(),a.seq(),ledger.size(),orderAudit.orders(),
+            accountAudit.reconciled(),orderAudit.reconciled());
     }
     @Transactional
     public Audit reconcile(){
