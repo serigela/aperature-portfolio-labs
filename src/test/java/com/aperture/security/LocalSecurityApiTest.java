@@ -33,11 +33,16 @@ class LocalSecurityApiTest {
 
     @Test void protectsTheTerminalAndReadEndpoints() throws Exception{
         mvc.perform(get("/")).andExpect(status().isUnauthorized()).andExpect(header().exists("WWW-Authenticate"));
+        mvc.perform(get("/api/session")).andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Local authentication required"))
+            .andExpect(header().exists("X-Request-Id")).andExpect(header().string("Cache-Control","no-store"));
         mvc.perform(get("/api/portfolio").header("Authorization",basic("owner","wrong-test-password")))
             .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/portfolio").header("Authorization",OBSERVER)).andExpect(status().isOk());
         mvc.perform(get("/api/portfolio").header("Authorization",OWNER)).andExpect(status().isOk());
-        mvc.perform(get("/actuator/health").header("Authorization",OBSERVER)).andExpect(status().isForbidden());
+        mvc.perform(get("/actuator/health").header("Authorization",OBSERVER)).andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error").value("Access denied or session verification expired"))
+            .andExpect(header().exists("X-Request-Id"));
         mvc.perform(get("/actuator/health").header("Authorization",OWNER)).andExpect(status().isOk());
     }
     @Test void sessionExposesRoleAndCsrfButNeverCredentialMaterial() throws Exception{

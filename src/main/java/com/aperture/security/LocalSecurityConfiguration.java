@@ -36,7 +36,9 @@ public class LocalSecurityConfiguration {
                 .authorizeHttpRequests(auth->auth.anyRequest().permitAll());
         }else{
             // Keep the standard session-backed CSRF protection for all unsafe verbs, including read-only POST previews.
-            http.httpBasic(basic->basic.realmName("Aperture local simulator"))
+            http.httpBasic(basic->basic.authenticationEntryPoint(LocalAccessErrors.authenticationRequired()))
+                .exceptionHandling(errors->errors.authenticationEntryPoint(LocalAccessErrors.authenticationRequired())
+                    .accessDeniedHandler(LocalAccessErrors.forbidden()))
                 .authorizeHttpRequests(auth->auth
                     .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                     .requestMatchers("/actuator","/actuator/**").hasRole("OWNER")
