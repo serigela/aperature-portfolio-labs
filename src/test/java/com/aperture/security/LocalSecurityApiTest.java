@@ -33,6 +33,22 @@ class LocalSecurityApiTest {
         mvc.perform(get("/actuator/health").header("Authorization",OBSERVER)).andExpect(status().isForbidden());
         mvc.perform(get("/actuator/health").header("Authorization",OWNER)).andExpect(status().isOk());
     }
+    @Test void sessionExposesRoleAndCsrfButNeverCredentialMaterial() throws Exception{
+        mvc.perform(get("/api/session").header("Authorization",OBSERVER))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.mode").value("LOCAL_AUTH"))
+            .andExpect(jsonPath("$.username").value("observer"))
+            .andExpect(jsonPath("$.role").value("OBSERVER"))
+            .andExpect(jsonPath("$.canMutate").value(false))
+            .andExpect(jsonPath("$.canInspectActuator").value(false))
+            .andExpect(jsonPath("$.csrfHeader").value("X-CSRF-TOKEN"))
+            .andExpect(jsonPath("$.csrfToken").isNotEmpty());
+        mvc.perform(get("/api/session").header("Authorization",OWNER))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("OWNER"))
+            .andExpect(jsonPath("$.canMutate").value(true))
+            .andExpect(jsonPath("$.canInspectActuator").value(true))
+            .andExpect(jsonPath("$.password").doesNotExist());
+    }
     @Test void evenOwnerCannotSubmitWithoutCsrfToken() throws Exception{
         mvc.perform(post("/api/reset").header("Authorization",OWNER).header("X-Confirm-Reset","RESET-DEMO"))
             .andExpect(status().isForbidden());

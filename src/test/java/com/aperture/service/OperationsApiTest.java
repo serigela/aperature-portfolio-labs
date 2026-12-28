@@ -26,6 +26,13 @@ class OperationsApiTest {
         mvc.perform(get("/api/portfolio?includeTransactions=false"))
             .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"));
     }
+    @Test void unauthenticatedDemoModeIsExplicit() throws Exception{
+        mvc.perform(get("/api/session")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.mode").value("DEMO"))
+            .andExpect(jsonPath("$.role").value("DEMO"))
+            .andExpect(jsonPath("$.canMutate").value(true))
+            .andExpect(jsonPath("$.csrfToken").doesNotExist());
+    }
     @Test void disabledCheckIsExplicitAndNotCacheable() throws Exception{
         mvc.perform(get("/api/operations/reconciliation")).andExpect(status().isOk())
             .andExpect(header().string("Cache-Control","no-store"))
