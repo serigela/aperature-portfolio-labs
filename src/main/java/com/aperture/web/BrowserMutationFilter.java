@@ -14,7 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Local browser safety boundary, not a replacement for authentication or CSRF tokens. */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE+2)
+@Order(Ordered.HIGHEST_PRECEDENCE+3)
 public class BrowserMutationFilter extends OncePerRequestFilter {
     private static final Set<String> SAFE=Set.of("GET","HEAD","OPTIONS");
     @Override protected boolean shouldNotFilter(HttpServletRequest request){

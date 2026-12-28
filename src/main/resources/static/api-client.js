@@ -1,3 +1,8 @@
+export class ApiRequestError extends Error{
+ constructor(message,status,requestId){
+  super(message);this.name='ApiRequestError';this.status=status;this.requestId=requestId;
+ }
+}
 // One bounded JSON request; never automatically retry a paper-trading mutation.
 export async function requestJson(path,options={}, {fetchImpl=globalThis.fetch,timeoutMs=15000}={}){
  const controller=new AbortController();
@@ -17,7 +22,7 @@ export async function requestJson(path,options={}, {fetchImpl=globalThis.fetch,t
    const data=await response.json().catch(()=>null);
    if(timedOut)throw Error('Request timed out'+suffix());
    const message=typeof data?.error==='string'&&data.error?data.error:'Server request failed ('+response.status+')';
-   throw Error(message+suffix());
+   throw new ApiRequestError(message+suffix(),response.status,requestId);
   }
   try{return await response.json()}
   catch(error){if(controller.signal.aborted)throw error;throw Error('Invalid server response'+suffix())}

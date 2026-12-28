@@ -5,6 +5,7 @@ export SERVER_ADDRESS=127.0.0.1
 export DATABASE_URL='jdbc:h2:mem:smoke;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1'
 export FEED_ENABLED=false
 export RECONCILIATION_ENABLED=false
+export APERTURE_AUTH_ENABLED=false
 log=$(mktemp)
 headers=$(mktemp)
 java -jar target/portfolio-lab-1.0.0.jar > "$log" 2>&1 &
@@ -35,3 +36,4 @@ curl -fsS -H 'Content-Type: application/json' -d '{"id":"smoke-limit","symbol":"
 curl -fsS -X POST "$base/api/limit-orders/smoke-limit/cancel" | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="CANCELLED"'
 curl -fsS "$base/api/limit-orders/audit" | python3 -c 'import json,sys; assert json.load(sys.stdin)["reconciled"]'
 echo 'Packaged application smoke checks passed'
+bash scripts/auth-smoke-test.sh
