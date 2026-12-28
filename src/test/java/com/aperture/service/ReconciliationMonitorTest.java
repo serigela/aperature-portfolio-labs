@@ -2,13 +2,15 @@ package com.aperture.service;
 
 import com.aperture.domain.ReconciliationCheck;
 import org.junit.jupiter.api.Test;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ReconciliationMonitorTest {
     @Test void cacheDistinguishesNotRunPassMismatchAndFailure(){
         var portfolio=mock(PortfolioService.class);
-        var monitor=new ReconciliationMonitor(portfolio,true,60000);
+        var meters=new SimpleMeterRegistry();
+        var monitor=new ReconciliationMonitor(portfolio,meters,true,60000);
         assertEquals(ReconciliationMonitor.Status.NOT_RUN,monitor.view().observation().status());
         when(portfolio.reconciliationCheck()).thenReturn(
             ReconciliationCheck.examined(1,6,6,0,true,true),
@@ -26,14 +28,19 @@ class ReconciliationMonitorTest {
         assertEquals(ReconciliationMonitor.Status.ERROR,failed.status());
         assertNull(failed.check());
         assertNotNull(failed.completedAtMs());
+        assertEquals(1,meters.get("aperture.reconciliation.duration").tag("outcome","PASS").timer().count());
+        assertEquals(1,meters.get("aperture.reconciliation.duration").tag("outcome","MISMATCH").timer().count());
+        assertEquals(1,meters.get("aperture.reconciliation.duration").tag("outcome","ERROR").timer().count());
     }
 
     @Test void disabledMonitorNeverReadsDatabase(){
         var portfolio=mock(PortfolioService.class);
-        var monitor=new ReconciliationMonitor(portfolio,false,60000);
+        var meters=new SimpleMeterRegistry();
+        var monitor=new ReconciliationMonitor(portfolio,meters,false,60000);
         monitor.check();
         assertEquals(ReconciliationMonitor.Status.DISABLED,monitor.view().observation().status());
         verifyNoInteractions(portfolio);
-        assertThrows(IllegalArgumentException.class,()->new ReconciliationMonitor(portfolio,true,1));
+        assertTrue(meters.getMeters().isEmpty());
+        assertThrows(IllegalArgumentException.class,()->new ReconciliationMonitor(portfolio,meters,true,1));
     }
 }

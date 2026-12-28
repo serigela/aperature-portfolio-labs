@@ -1,6 +1,8 @@
 package com.aperture.service;
 
 import com.aperture.domain.ReconciliationCheck;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,14 +19,16 @@ public class ReconciliationMonitor {
     private final PortfolioService portfolio;
     private final boolean enabled;
     private final long intervalMs;
+    private final MeterRegistry meters;
     private volatile Observation latest;
 
-    public ReconciliationMonitor(PortfolioService portfolio,
+    public ReconciliationMonitor(PortfolioService portfolio,MeterRegistry meters,
         @Value("${aperture.reconciliation-enabled:true}") boolean enabled,
         @Value("${aperture.reconciliation-ms:60000}") long intervalMs) {
         if(intervalMs<10000||intervalMs>3600000)
             throw new IllegalArgumentException("Reconciliation interval must be 10000–3600000 milliseconds");
         this.portfolio=portfolio;
+        this.meters=meters;
         this.enabled=enabled;
         this.intervalMs=intervalMs;
         this.latest=new Observation(enabled?Status.NOT_RUN:Status.DISABLED,null,null);
@@ -33,6 +37,7 @@ public class ReconciliationMonitor {
     @Scheduled(fixedDelayString="${aperture.reconciliation-ms:60000}",initialDelayString="${aperture.reconciliation-ms:60000}")
     public synchronized void check(){
         if(!enabled)return;
+        long started=System.nanoTime();
         try {
             var sample=portfolio.reconciliationCheck();
             var status=Status.valueOf(sample.outcome().name());
@@ -43,6 +48,9 @@ public class ReconciliationMonitor {
             latest=new Observation(Status.ERROR,System.currentTimeMillis(),null);
             // No SQL, account balances, request IDs, or exception message in routine logs.
             LOG.warn("Simulated reconciliation failed: {}",failure.getClass().getSimpleName());
+        }finally{
+            meters.timer("aperture.reconciliation.duration","outcome",latest.status().name())
+                .record(System.nanoTime()-started,TimeUnit.NANOSECONDS);
         }
     }
 
