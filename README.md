@@ -23,7 +23,7 @@ cd aperature-portfolio-labs
 mvn spring-boot:run
 ```
 
-Open **http://127.0.0.1:8080**. H2 creates a local file database under `data/`. Refreshing the browser or restarting the application preserves positions and trades. The application binds to loopback by default. No credentials or market API keys are needed.
+Open **http://127.0.0.1:8080**. H2 creates a local file database under `data/`. Refreshing the browser or restarting the application preserves positions and trades. The application binds to loopback by default. Default demo mode requires no credentials or market API keys. Optional local owner/observer access is described below.
 
 To run the PostgreSQL configuration:
 
@@ -115,7 +115,7 @@ For a deeper walkthrough:
 
 ## Scope and limitations
 
-This is an educational single-account simulator, not investment advice, a real brokerage, or production-ready banking infrastructure. The quote feed is synthetic and not predictive. No dividends, bid/ask spreads, fees, settlement, tax accounting, short selling, margin, or corporate actions are modeled. The ledger is append-only through normal order APIs, but an intentionally destructive demo reset exists. Equity history is bounded to approximately 300 observations; risk metrics are unannualized and based on the retained sample. Authentication, multi-user tenancy, immutable external audit storage, market feeds, and operational hardening are future work. The UI's existing static demonstration is separate from this full-stack repository.
+This is an educational single-account simulator, not investment advice, a real brokerage, or production-ready banking infrastructure. The quote feed is synthetic and not predictive. No dividends, bid/ask spreads, fees, settlement, tax accounting, short selling, margin, or corporate actions are modeled. The ledger is append-only through normal order APIs, but an intentionally destructive demo reset exists. Equity history is bounded to approximately 300 observations; risk metrics are unannualized and based on the retained sample. Optional local role-based authentication is available; separate-account tenancy, immutable external audit storage, market feeds and production operational hardening remain future work. The UI's existing static demonstration is separate from this full-stack repository.
 
 ### Advanced terminal workflow
 Use **Transactions** to filter the server-backed execution ledger and load older pages; export the loaded rows to CSV. In **Risk analytics**, enter a default percentage shock, optionally override held sectors, and run a server-calculated simulated scenario. Routine portfolio refreshes use compact API snapshots.
@@ -134,4 +134,8 @@ The **Limit orders** workspace supports whole-share conditional buys and sells, 
 
 ### Operations console
 
-The **Operations** workspace displays the latest scheduled, bounded reconciliation of the account ledger and conditional-order book. It distinguishes successful, mismatched, disabled, not-yet-run, capacity-limited, failed and stale observations. Checks run every 60 seconds by default (first check after one interval); use the configuration described in [operations runbook](docs/OPERATIONS.md) for local experiments. API responses carry server-generated request correlation IDs and disable caching. These controls do not add authentication, account isolation or production readiness.
+The **Operations** workspace displays the latest scheduled, bounded reconciliation of the account ledger and conditional-order book. It distinguishes successful, mismatched, disabled, not-yet-run, capacity-limited, failed and stale observations. Checks run every 60 seconds by default (first check after one interval); use the configuration described in [operations runbook](docs/OPERATIONS.md) for local experiments. API responses carry server-generated request correlation IDs and disable caching. The diagnostics are not account isolation or production readiness.
+
+### Local access (optional)
+
+Enable Spring Security role-based access using local-only owner and observer credentials. The owner can perform simulated writes; the observer can inspect the **same** account and run read-only previews. The default loopback demo remains compatible. See the [local access-control lab](docs/LOCAL_ACCESS.md) for setup, CSRF workflow, role checks and limitations. Never deploy publicly.

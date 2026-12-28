@@ -13,7 +13,7 @@
 |---|---|---|
 | P0 | PostgreSQL integration test profile | Implemented PostgreSQL service CI and concurrency/migration tests; verify CI |
 | P0 | Flyway migrations | Implemented V1 baseline and V2 index; review upgrades of customized databases |
-| P1 | Authentication and tenancy | Account derived from authenticated identity, isolation tests and authorization |
+| P1 | Authentication and tenancy | Optional local owner/observer RBAC and CSRF implemented; account ownership migration and isolation tests remain |
 | P1 | Reconciliation scheduling | Implemented local bounded dual-audit cache, explicit outcomes and timer; external alerts and checkpoints remain |
 | P1 | Quotes via SSE | Implemented latest-state SSE and REST fallback; durable delivery and gap recovery remain |
 | P1 | Ledger pagination | API and dashboard implemented; compact snapshot polling, filtered cursors and loaded-row CSV |

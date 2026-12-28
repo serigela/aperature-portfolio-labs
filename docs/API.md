@@ -137,3 +137,11 @@ Learning workflow: open Rebalance planner, enter fictional target percentages th
 Both completed checks use one consistent account lock and never mutate the account. `observedAtMs` is server response time; `staleAfterMs` is twice the configured interval, and `stale` indicates the latest observation is older than that window. The result is historical, not a guarantee of current balances. A successful demo reset invalidates the cached result after commit; the next scheduled check creates a fresh observation.
 
 API responses carry `Cache-Control: no-store` and a server-generated `X-Request-Id` (distinct from caller-provided idempotency IDs). Browser mutations carrying a cross-origin Origin or cross-site/same-site Fetch Metadata are rejected with 403. Same-origin browser requests and local CLI requests with no Origin remain supported. These guards are not account authentication or a complete production security boundary.
+
+## Local session and authorization
+
+GET /api/session returns mode (DEMO or LOCAL_AUTH), username (null in demo), role (DEMO, OWNER, OBSERVER), canMutate, canInspectActuator, csrfHeader and csrfToken. In demo mode both token fields are null. In authenticated mode use the returned header and token plus the session cookie and Basic credentials on each unsafe request. Tokens are standard Spring Security session-backed, masked verification values and should not be shared or persisted. The response is no-store.
+
+Owner-only routes: POST /api/orders, POST /api/limit-orders, POST /api/limit-orders/{id}/cancel, POST /api/reset, PUT /api/feed and the Actuator paths. Both identities may GET portfolio data, stream and export, or POST /api/rebalance/preview and /api/risk/stress with a valid CSRF token. Unlisted mutations default to denial. A 401 response challenges for local credentials; a 403 indicates denial or expired/invalid verification. Never automatically replay a mutation after an ambiguous result. Existing request ID idempotency remains distinct from access checks.
+
+Aperture remains one shared simulated account. The optional role split is not tenant isolation or a production authentication architecture.

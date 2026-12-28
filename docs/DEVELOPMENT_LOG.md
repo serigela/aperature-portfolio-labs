@@ -30,3 +30,13 @@ Next: wire bounded ledger reads and stress scenarios into the dashboard; add acc
 - Local verification: Node tests and syntax checks passed; packaged Java build and PostgreSQL integration require CI because this workspace has no Maven or JDK compiler. See the branch workflow for actual backend outcomes.
 
 Next: inspect CI, then prioritize authenticated account isolation, independent checkpointed ledger replay, and external alerting. No public deployment or real trading functionality.
+
+## 2026-12-27 — Local access-control sprint
+
+- Added opt-in BCrypt owner/observer authentication with explicit write authorization and session-bound CSRF. Demo mode remains backward compatible. Both roles share the fictional account; no claim of tenant isolation.
+- Added session capabilities endpoint, stable redacted authorization errors, low-cardinality authentication metrics and loopback Host validation.
+- Added session-aware terminal transport, role-specific controls, fail-closed recheck and local Compose configuration.
+- Added settings, role/CSRF/session, role-specific read surface and packaged authentication checks, plus a local security study lab.
+- Local verification: Node tests and module syntax checks plus shell syntax and diff checks; Maven/JDK compiler unavailable in workspace, so Java and packaged verification rely on branch CI.
+
+Next: implement authenticated account ownership across schema, orders, positions, snapshots, risk and reset transactions.
