@@ -67,7 +67,7 @@ public class PortfolioService implements ApplicationRunner {
             cash-=total;
         }
         db.update("UPDATE account SET cash=?,seq=? WHERE id=1",cash,seeds.length);
-        db.update("INSERT INTO equity_snapshot(tick,observed_at,equity,tick_return) VALUES (0,?,?,0.0)",System.currentTimeMillis(), equity(cash));
+        db.update("INSERT INTO equity_snapshot(account_id,tick,observed_at,equity,tick_return) VALUES (1,0,?,?,0.0)",System.currentTimeMillis(), equity(cash));
     }
     private Account account() {
         // Every reader/writer uses one database mutex. A snapshot cannot observe half an execution.
@@ -98,8 +98,8 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public State snapshot(boolean includeTransactions) {
         Account a=account();
-        List<Snapshot> history=db.query("SELECT observed_at,equity FROM equity_snapshot ORDER BY tick",(rs,i)->new Snapshot(rs.getLong(1),rs.getLong(2)));
-        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
+        List<Snapshot> history=db.query("SELECT observed_at,equity FROM equity_snapshot WHERE account_id=1 ORDER BY tick",(rs,i)->new Snapshot(rs.getLong(1),rs.getLong(2)));
+        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE account_id=1 AND tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
                 includeTransactions?db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
     }
@@ -121,7 +121,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public RiskSample riskSample() {
         Account a=account();
-        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
+        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE account_id=1 AND tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new RiskSample(a.tick(),equity(a.cash()),List.copyOf(returns));
     }
     /** Capture one consistent, bounded ledger and current marks before replay. */
@@ -261,10 +261,10 @@ public class PortfolioService implements ApplicationRunner {
         }
         long current=equity(a.cash),tick=a.tick+1;
         db.update("UPDATE account SET tick=? WHERE id=1",tick);
-        db.update("INSERT INTO equity_snapshot(tick,observed_at,equity,tick_return) VALUES (?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
+        db.update("INSERT INTO equity_snapshot(account_id,tick,observed_at,equity,tick_return) VALUES (1,?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
         db.update("INSERT INTO benchmark_tick (tick,benchmark_return) VALUES (?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
         db.update("DELETE FROM benchmark_tick WHERE tick<?",Math.max(0,tick-299));
-        db.update("DELETE FROM equity_snapshot WHERE tick<?",Math.max(0,tick-299));
+        db.update("DELETE FROM equity_snapshot WHERE account_id=1 AND tick<?",Math.max(0,tick-299));
         matchLimits();
     }
     /** FIFO submission order, evaluated at each active simulated tick. No funds are reserved. */
