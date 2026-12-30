@@ -23,6 +23,20 @@ class EventJournalIntegrationTest {
     private int count(String type,String request){
         return db.queryForObject("SELECT COUNT(*) FROM financial_event WHERE event_type=? AND request_id=?",Integer.class,type,request);
     }
+    @Test void ascendingReplaySupportsStableBoundedCursorAndTypeFilter(){
+        portfolio.execute(new PortfolioService.Order("replay-a","AAPL",buy,1,null));
+        portfolio.placeLimit(new LimitOrder.Request("replay-limit","AAPL",buy,1,1));
+        portfolio.execute(new PortfolioService.Order("replay-b","AAPL",buy,1,null));
+        var first=journal.replay(0,1,null);
+        assertTrue(first.hasMore());
+        var next=journal.replay(first.nextAfterId(),2,null);
+        assertFalse(next.hasMore());
+        assertEquals(java.util.List.of("replay-limit","replay-b"),next.items().stream().map(JournalEvent::requestId).toList());
+        assertEquals(2,journal.replay(0,200,JournalEvent.Type.FILL_EXECUTED).items().size());
+        assertEquals(next.nextAfterId(),journal.replay(next.nextAfterId(),1,null).nextAfterId());
+        assertThrows(IllegalArgumentException.class,()->journal.replay(-1,1,null));
+        assertThrows(IllegalArgumentException.class,()->journal.replay(0,201,null));
+    }
     @Test void resetPreservesEventIdsAndDistinguishesReusedOrderIds(){
         var request=new PortfolioService.Order("reused","AAPL",buy,1,null);
         portfolio.execute(request);
