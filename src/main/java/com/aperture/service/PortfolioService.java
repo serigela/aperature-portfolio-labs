@@ -174,7 +174,7 @@ public class PortfolioService implements ApplicationRunner {
     }
     private com.aperture.domain.LimitOrderAudit.Result auditLimitsLocked(){
         var orders=limitOrders.all();
-        var fills=db.query("SELECT f.* FROM trade_fill f JOIN limit_order l ON f.request_id=l.request_id ORDER BY f.seq",this::mapTrade)
+        var fills=db.query("SELECT f.* FROM trade_fill f JOIN limit_order l ON f.request_id=l.request_id AND f.account_id=l.account_id WHERE f.account_id=1 ORDER BY f.seq",this::mapTrade)
             .stream().map(t->new com.aperture.domain.LimitOrderAudit.Fill(t.id(),t.seq(),t.symbol(),t.side(),t.qty(),t.price())).toList();
         return com.aperture.domain.LimitOrderAudit.reconcile(orders,fills);
     }
@@ -296,7 +296,7 @@ public class PortfolioService implements ApplicationRunner {
     public void reset(){
         account();
         limitOrders.clear();
-        db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
+        db.update("DELETE FROM benchmark_tick WHERE account_id=1");db.update("DELETE FROM equity_snapshot WHERE account_id=1");db.update("DELETE FROM trade_fill WHERE account_id=1");db.update("DELETE FROM portfolio_position WHERE account_id=1");
         db.update("DELETE FROM quote");seed();
         journal.append(JournalEvent.Draft.reset(account().seq(),System.currentTimeMillis()));
         events.publishEvent(new DemoReset());
