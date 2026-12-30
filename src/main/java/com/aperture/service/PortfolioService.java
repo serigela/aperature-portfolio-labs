@@ -50,10 +50,10 @@ public class PortfolioService implements ApplicationRunner {
 
     @Override @Transactional
     public void run(ApplicationArguments args) {
-        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account", Integer.class)) == 0) seed();
+        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account WHERE id=1", Integer.class)) == 0) seed();
     }
     private void seed() {
-        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account", Integer.class)) == 0)
+        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account WHERE id=1", Integer.class)) == 0)
             db.update("INSERT INTO account(id,cash,realized,seq,tick,running,volatility) VALUES (1,?,0,0,0,TRUE,1.0)", PortfolioMath.STARTING_CASH);
         else db.update("UPDATE account SET cash=?,realized=0,seq=0,tick=0,running=TRUE,volatility=1.0 WHERE id=1",PortfolioMath.STARTING_CASH);
         for (Instrument a:Instrument.UNIVERSE)
@@ -62,7 +62,7 @@ public class PortfolioService implements ApplicationRunner {
         long cash=PortfolioMath.STARTING_CASH, time=System.currentTimeMillis()-7*86400000L;
         for (int i=0;i<seeds.length;i++) {
             String symbol=Instrument.UNIVERSE.get(i).symbol();long qty=seeds[i][0],price=seeds[i][1],total=qty*price;
-            db.update("INSERT INTO portfolio_position(symbol,qty,cost) VALUES (?,?,?)",symbol,qty,total);
+            db.update("INSERT INTO portfolio_position(account_id,symbol,qty,cost) VALUES (1,?,?,?)",symbol,qty,total);
             db.update("INSERT INTO trade_fill(request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (?,?,?,?,?,?,?,?,?)","seed-"+symbol,i+1,symbol,"buy",qty,price,total,0,time);
             cash-=total;
         }
@@ -82,7 +82,7 @@ public class PortfolioService implements ApplicationRunner {
     }
     private Map<String,Position> positions() {
         Map<String,Position> result = new LinkedHashMap<>();
-        db.query("SELECT symbol,qty,cost FROM portfolio_position ORDER BY symbol",rs->{result.put(rs.getString(1),new Position(rs.getLong(2),rs.getLong(3)));});
+        db.query("SELECT symbol,qty,cost FROM portfolio_position WHERE account_id=1 ORDER BY symbol",rs->{result.put(rs.getString(1),new Position(rs.getLong(2),rs.getLong(3)));});
         return result;
     }
     private Transaction mapTrade(java.sql.ResultSet rs,int i) throws java.sql.SQLException {
@@ -90,7 +90,7 @@ public class PortfolioService implements ApplicationRunner {
                 Side.valueOf(rs.getString("side")),rs.getLong("executed_at"),rs.getLong("realized"),rs.getLong("total"),"FILLED",rs.getLong("seq"));
     }
     private long equity(long cash) {
-        Long invested=db.queryForObject("SELECT COALESCE(SUM(p.qty*q.price),0) FROM portfolio_position p JOIN quote q ON q.symbol=p.symbol",Long.class);
+        Long invested=db.queryForObject("SELECT COALESCE(SUM(p.qty*q.price),0) FROM portfolio_position p JOIN quote q ON q.symbol=p.symbol WHERE p.account_id=1",Long.class);
         return Math.addExact(cash,Objects.requireNonNull(invested));
     }
     @Transactional
@@ -236,9 +236,9 @@ public class PortfolioService implements ApplicationRunner {
         PortfolioMath.Fill fill=PortfolioMath.execute(a.cash,old,order.side,order.qty,price);
         long seq=Math.addExact(a.seq,1), time=System.currentTimeMillis();
         long realized=Math.addExact(a.realized,fill.realized());
-        if(fill.position().qty()==0) db.update("DELETE FROM portfolio_position WHERE symbol=?",order.symbol);
-        else if(old.qty()==0) db.update("INSERT INTO portfolio_position(symbol,qty,cost) VALUES (?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
-        else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
+        if(fill.position().qty()==0) db.update("DELETE FROM portfolio_position WHERE account_id=1 AND symbol=?",order.symbol);
+        else if(old.qty()==0) db.update("INSERT INTO portfolio_position(account_id,symbol,qty,cost) VALUES (1,?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
+        else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE account_id=1 AND symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
         db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),realized,seq);
         db.update("INSERT INTO trade_fill(request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
         journal.append(JournalEvent.Draft.fill(order.id,order.symbol,order.side,order.qty,price,seq,time));
