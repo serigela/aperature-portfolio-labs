@@ -19,6 +19,18 @@ class EventProjectionIntegrationTest {
         portfolio.reset();db.update("DELETE FROM financial_event");
         db.update("DELETE FROM event_projection");db.update("INSERT INTO event_projection(id) VALUES (1)");
     }
+    @Test void competingWorkersProcessEachEventOnce() throws Exception{
+        for(int i=0;i<5;i++)portfolio.execute(new PortfolioService.Order("parallel-"+i,"AAPL",buy,1,null));
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)){
+            var gate=new java.util.concurrent.CountDownLatch(1);
+            var first=pool.submit(()->{gate.await();return consumer.advance(3);});
+            var second=pool.submit(()->{gate.await();return consumer.advance(3);});
+            gate.countDown();
+            assertEquals(5,first.get(10,java.util.concurrent.TimeUnit.SECONDS).processedInBatch()+
+                second.get(10,java.util.concurrent.TimeUnit.SECONDS).processedInBatch());
+        }
+        assertEquals(5,consumer.status().totals().buyFills());assertTrue(consumer.audit().reconciled());
+    }
     @Test void rollbackLeavesCheckpointAndTotalsUnchanged(){
         portfolio.execute(new PortfolioService.Order("rolled-projection","AAPL",buy,1,null));
         var before=consumer.status();
