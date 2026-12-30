@@ -277,10 +277,12 @@ public class PortfolioService implements ApplicationRunner {
             try{
                 fill=executeLocked(new Order(order.id(),order.symbol(),order.side(),order.quantity(),mark),account());
             }catch(IllegalArgumentException|ArithmeticException invalid){
-                limitOrders.finish(order.id(),LimitOrder.Status.REJECTED,null,"Insufficient funds/inventory or accounting limit");
+                var rejected=limitOrders.finish(order.id(),LimitOrder.Status.REJECTED,null,"Insufficient funds/inventory or accounting limit");
+                journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_REJECTED,rejected));
                 continue;
             }
-            limitOrders.finish(order.id(),LimitOrder.Status.FILLED,fill.seq(),null);
+            var matched=limitOrders.finish(order.id(),LimitOrder.Status.FILLED,fill.seq(),null);
+            journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_FILLED,matched));
         }
     }
     @Transactional
