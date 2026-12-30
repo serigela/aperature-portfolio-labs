@@ -23,6 +23,14 @@ class EventJournalIntegrationTest {
     private int count(String type,String request){
         return db.queryForObject("SELECT COUNT(*) FROM financial_event WHERE event_type=? AND request_id=?",Integer.class,type,request);
     }
+    @Test void repeatedSubmitAndCancelEmitOnlyOneEventEach(){
+        var req=new LimitOrder.Request("journal-limit","AAPL",buy,1,1);
+        assertEquals(portfolio.placeLimit(req),portfolio.placeLimit(req));
+        assertEquals(portfolio.cancelLimit(req.id()),portfolio.cancelLimit(req.id()));
+        assertEquals(1,count("LIMIT_SUBMITTED",req.id()));
+        assertEquals(1,count("LIMIT_CANCELLED",req.id()));
+        assertEquals(0,count("FILL_EXECUTED",req.id()));
+    }
     @Test void fillAndIdempotentRetryCreateOneEventWithActualPrice(){
         var order=new PortfolioService.Order("journal-fill","AAPL",buy,2,null);
         var fill=portfolio.execute(order);

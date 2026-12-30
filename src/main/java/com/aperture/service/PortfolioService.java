@@ -190,7 +190,9 @@ public class PortfolioService implements ApplicationRunner {
             throw new OrderConflict("Order ID already used for an execution");
         if(limitOrders.openCount()>=LimitOrder.MAX_OPEN||limitOrders.count()>=LimitOrder.MAX_RETAINED)
             throw new IllegalArgumentException("Limit order capacity reached");
-        return limitOrders.insert(request,a.tick());
+        var submitted=limitOrders.insert(request,a.tick());
+        journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_SUBMITTED,submitted));
+        return submitted;
     }
     @Transactional
     public LimitOrder.Page limitPage(Long before,int limit,LimitOrder.Status status){
@@ -206,7 +208,9 @@ public class PortfolioService implements ApplicationRunner {
         var order=limitOrders.find(id).orElseThrow(()->new IllegalArgumentException("Unknown limit order"));
         if(order.status()==LimitOrder.Status.CANCELLED)return order;
         if(order.status()!=LimitOrder.Status.OPEN)throw new OrderConflict("Only open limit orders can be cancelled");
-        return limitOrders.finish(id,LimitOrder.Status.CANCELLED,null,"Cancelled by user");
+        var cancelled=limitOrders.finish(id,LimitOrder.Status.CANCELLED,null,"Cancelled by user");
+        journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_CANCELLED,cancelled));
+        return cancelled;
     }
     @Transactional
     public Transaction execute(Order order) {
