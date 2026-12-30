@@ -19,6 +19,15 @@ class EventProjectionIntegrationTest {
         portfolio.reset();db.update("DELETE FROM financial_event");
         db.update("DELETE FROM event_projection");db.update("INSERT INTO event_projection(id) VALUES (1)");
     }
+    @Test void independentAuditDetectsTamperingAndIgnoresPendingEvents(){
+        portfolio.execute(new PortfolioService.Order("audit-one","AAPL",buy,1,null));
+        consumer.advance(1);
+        portfolio.execute(new PortfolioService.Order("audit-pending","AAPL",buy,1,null));
+        assertTrue(consumer.audit().reconciled());
+        db.update("UPDATE event_projection SET buy_notional=buy_notional+1 WHERE id=1");
+        assertFalse(consumer.audit().reconciled());
+        assertEquals(1,consumer.status().pendingCount());
+    }
     @Test void statusCountsActualUnprocessedRowsNotIdentityGaps(){
         portfolio.execute(new PortfolioService.Order("status-a","AAPL",buy,1,null));
         portfolio.execute(new PortfolioService.Order("status-b","AAPL",buy,1,null));

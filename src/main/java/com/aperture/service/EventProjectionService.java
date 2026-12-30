@@ -37,6 +37,27 @@ public class EventProjectionService {
         return db.queryForObject("SELECT COUNT(*) AS pending, COALESCE(MAX(event_id),?) AS latest FROM financial_event WHERE event_id>?",
             (r,i)->new Status(totals,r.getLong("pending"),r.getLong("latest")),totals.cursor(),totals.cursor());
     }
+    public record Audit(boolean reconciled,EventProjection stored,EventProjection expected){}
+    /** Independent SQL aggregation over the processed prefix; never repair silently. */
+    @Transactional
+    public Audit audit(){
+        var p=locked();
+        var expected=db.queryForObject("""
+            SELECT COALESCE(MAX(event_id),0) AS cursor_id, COUNT(*) AS processed,
+              COALESCE(SUM(CASE WHEN event_type='FILL_EXECUTED' AND side='buy' THEN 1 ELSE 0 END),0) AS buy_fills,
+              COALESCE(SUM(CASE WHEN event_type='FILL_EXECUTED' AND side='sell' THEN 1 ELSE 0 END),0) AS sell_fills,
+              COALESCE(SUM(CASE WHEN event_type='FILL_EXECUTED' AND side='buy' THEN quantity*price_cents ELSE 0 END),0) AS buy_notional,
+              COALESCE(SUM(CASE WHEN event_type='FILL_EXECUTED' AND side='sell' THEN quantity*price_cents ELSE 0 END),0) AS sell_notional,
+              COALESCE(SUM(CASE WHEN event_type='LIMIT_SUBMITTED' THEN 1 ELSE 0 END),0) AS submitted,
+              COALESCE(SUM(CASE WHEN event_type='LIMIT_CANCELLED' THEN 1 ELSE 0 END),0) AS cancelled,
+              COALESCE(SUM(CASE WHEN event_type='LIMIT_FILLED' THEN 1 ELSE 0 END),0) AS matched,
+              COALESCE(SUM(CASE WHEN event_type='LIMIT_REJECTED' THEN 1 ELSE 0 END),0) AS rejected,
+              COALESCE(SUM(CASE WHEN event_type='DEMO_RESET' THEN 1 ELSE 0 END),0) AS resets,
+              COALESCE(MAX(CASE WHEN event_type='DEMO_RESET' THEN event_id ELSE 0 END),0) AS last_reset
+              FROM financial_event WHERE event_id<=?
+            """,this::map,p.cursor());
+        return new Audit(p.equals(expected),p,expected);
+    }
     public record Batch(int processedInBatch,EventProjection totals,boolean hasMore){}
     /** Serialized workers fold a bounded committed page and save totals + cursor atomically. */
     @Transactional
