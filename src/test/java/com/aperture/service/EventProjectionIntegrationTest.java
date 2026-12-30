@@ -19,6 +19,17 @@ class EventProjectionIntegrationTest {
         portfolio.reset();db.update("DELETE FROM financial_event");
         db.update("DELETE FROM event_projection");db.update("INSERT INTO event_projection(id) VALUES (1)");
     }
+    @Test void rollbackLeavesCheckpointAndTotalsUnchanged(){
+        portfolio.execute(new PortfolioService.Order("rolled-projection","AAPL",buy,1,null));
+        var before=consumer.status();
+        assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status->{
+            assertEquals(1,consumer.advance(1).processedInBatch());
+            throw new IllegalStateException("Simulate worker crash");
+        }));
+        assertEquals(before,consumer.status());
+        assertEquals(1,consumer.advance(1).processedInBatch());
+        assertTrue(consumer.audit().reconciled());
+    }
     @Test void independentAuditDetectsTamperingAndIgnoresPendingEvents(){
         portfolio.execute(new PortfolioService.Order("audit-one","AAPL",buy,1,null));
         consumer.advance(1);
