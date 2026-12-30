@@ -1,3 +1,4 @@
+import {eventPath,eventTypeOptions,eventRows} from './event-journal.js';
 import {operationsHtml} from './operations-view.js';
 import {createSessionClient} from './session-client.js';
 import {allocationRequest,allocationFreshness} from './rebalance.js';
@@ -31,6 +32,7 @@ function syncAccessControls(){
 }
 function invalidateSession(error){
  session=null;state=null;revision++;snapshotStream.stop();
+ journalGeneration++;journalRows=[];journalCursor=null;journalPending=false;journalError="";
  if($('#tradeDialog').open)$('#tradeDialog').close();
  syncAccessControls();
  $('#sessionLabel').textContent='ACCESS UNAVAILABLE';
@@ -49,6 +51,7 @@ async function initializeSession(){
   snapshotStream.start();
  }catch(error){invalidateSession(error); }finally{sessionPending=false;}
 }
+let journalRows=[],journalCursor=null,journalPending=false,journalError="",journalType="",journalGeneration=0;
 let operationsResult=null,operationsPending=false,operationsError='',operationsGeneration=0;
 let state=null,page='overview',running=false,side='buy',range=100,filter='all',query='',stress=10;
 let busy=false,polling=false,orderId=null,displayedPrice=null,revision=0;
@@ -71,7 +74,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';cl
 function receiveSnapshot(next,label){
  if(!session)return;
  const hadState=Boolean(state);apply(next);
- if(hadState&&(page==='architecture'||page==='operations'||page==='transactions'||page==='limits'||page==='accounting'||page==='performance'||page==='benchmark'||page==='rebalance'||document.activeElement?.matches('input,select'))){ticker();if(page==='rebalance')updateAllocationFreshness();if($('#tradeDialog').open)orderSummary();}else render();
+ if(hadState&&(page==='architecture'||page==='operations'||page==='events'||page==='transactions'||page==='limits'||page==='accounting'||page==='performance'||page==='benchmark'||page==='rebalance'||document.activeElement?.matches('input,select'))){ticker();if(page==='rebalance')updateAllocationFreshness();if($('#tradeDialog').open)orderSummary();}else render();
  $('#connection').textContent=label;$('#connection').classList.remove('neg');
 }
 async function refresh(){
@@ -84,8 +87,8 @@ const snapshotStream=createSnapshotTransport({onSnapshot:next=>{
  if(!session||busy)return false;
  revision++;receiveSnapshot(next,'LIVE STREAM');return true;
 }});
-async function command(path,options){if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){operationsGeneration++;operationsResult=null;operationsPending=false;operationsError='';allocationGeneration++;allocationResult=null;allocationPending=false;allocationError='';projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';benchmarkGeneration++;benchmarkResult=null;benchmarkPending=false;benchmarkError='';limitGeneration++;limitRows=[];limitCursor=null;limitLoading=false;limitError='';limitId=null;limitDraft.price='';limitAuditGeneration++;limitAuditResult=null;limitAuditPending=false;limitAuditError='';}render();if(session&&path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(session&&path.startsWith('/reset')&&page==='accounting')loadAccounting();if(session&&path.startsWith('/reset')&&page==='performance')loadPerformance();if(session&&path.startsWith('/reset')&&page==='benchmark')loadBenchmark();if(session&&path.startsWith('/reset')&&page==='limits')loadLimitPage(true);if(session&&path.startsWith('/reset')&&page==='operations')loadOperations()}catch(e){toast(e.message)}finally{busy=false;if(session)snapshotStream.start()}}
-const titles={overview:'Overview',holdings:'Holdings',market:'Market watch',transactions:'Transactions',limits:'Limit orders',accounting:'Cost basis & lots',performance:'Performance',benchmark:'Benchmark',rebalance:'Rebalance planner',risk:'Risk analytics',operations:'Operations',architecture:'Engineering guide'};
+async function command(path,options){if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){journalGeneration++;journalPending=false;journalRows=[];journalCursor=null;journalError='';operationsGeneration++;operationsResult=null;operationsPending=false;operationsError='';allocationGeneration++;allocationResult=null;allocationPending=false;allocationError='';projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';benchmarkGeneration++;benchmarkResult=null;benchmarkPending=false;benchmarkError='';limitGeneration++;limitRows=[];limitCursor=null;limitLoading=false;limitError='';limitId=null;limitDraft.price='';limitAuditGeneration++;limitAuditResult=null;limitAuditPending=false;limitAuditError='';}render();if(session&&path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(session&&path.startsWith('/reset')&&page==='accounting')loadAccounting();if(session&&path.startsWith('/reset')&&page==='performance')loadPerformance();if(session&&path.startsWith('/reset')&&page==='benchmark')loadBenchmark();if(session&&path.startsWith('/reset')&&page==='limits')loadLimitPage(true);if(session&&path.startsWith('/reset')&&page==='operations')loadOperations();if(session&&path.startsWith('/reset')&&page==='events')loadEvents(true)}catch(e){toast(e.message)}finally{busy=false;if(session)snapshotStream.start()}}
+const titles={overview:'Overview',holdings:'Holdings',market:'Market watch',transactions:'Transactions',limits:'Limit orders',accounting:'Cost basis & lots',performance:'Performance',benchmark:'Benchmark',rebalance:'Rebalance planner',risk:'Risk analytics',operations:'Operations',events:'Event journal',architecture:'Engineering guide'};
 function title(h,description,actions=''){return '<div class="titlebar"><div><div class="eyebrow">PORTFOLIO / USD</div><h1>'+h+'</h1><p>'+description+'</p></div>'+actions+'</div>'}
 function kpi(label,num,detail,c=''){return '<div class="panel kpi"><div class="kpi-label">'+label+'</div><div class="kpi-value '+c+'">'+num+'</div><div class="kpi-detail">'+detail+'</div></div>'}
 function panelHead(h,desc='',action=''){return '<div class="panel-head"><div><h2>'+h+'</h2>'+(desc?'<p>'+desc+'</p>':'')+'</div>'+action+'</div>'}
@@ -299,7 +302,33 @@ async function loadOperations(){
  catch(e){if(generation===operationsGeneration){operationsResult=null;operationsError=e.message;}}
  finally{if(generation===operationsGeneration){operationsPending=false;if(page==='operations')updateOperations();}}
 }
-function render(){if(!session||!state)return;ticker();let s=stats(state);$('#crumb').textContent=titles[page];$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#content').innerHTML=page==='overview'?overview(s):page==='holdings'?title('Holdings','Your open positions, average cost and unrealized returns.')+'<div class="grid kpis">'+kpi('Invested market value',money(s.market),s.rows.length+' open positions')+kpi('Cost basis',money(s.cost),'Remaining acquisition cost')+kpi('Unrealized P&L',signed(s.unrealized),'At current quotes',cls(s.unrealized))+kpi('Cash',money(state.cash),'Available for simulated orders')+'</div><div class="panel">'+panelHead('Positions')+holdings(s)+'</div>':page==='market'?market():page==='transactions'?transactions():page==='limits'?limits():page==='accounting'?accounting():page==='performance'?performance():page==='benchmark'?benchmark():page==='rebalance'?rebalance():page==='risk'?risk(s):page==='operations'?operations():guide();syncAccessControls();if($('#tradeDialog').open)orderSummary();}
+function eventsPage(){
+ return title('Event journal','Durable local trading events. Not a broker, market feed, or external delivery confirmation.',
+  '<button data-events-refresh '+(journalPending?'disabled':'')+'>Refresh events</button>')+
+  '<div class="panel section"><div class="panel-head"><div><h2>Recorded events</h2><p>Newest first · prices are integer cents · reset starts a new ledger.</p></div>'+
+  '<label>Event type <select id="eventType" '+(journalPending?'disabled':'')+'>'+eventTypeOptions(journalType)+'</select></label></div>'+
+  '<div id="eventResult" aria-live="polite">'+eventResultHtml()+'</div></div>';
+}
+function eventResultHtml(){
+ if(journalError)return '<div class="bodypad neg" role="alert">'+safe(journalError)+'</div>';
+ return '<div class="scroll"><table><thead><tr><th>Event ID</th><th>Type</th><th>Request</th><th>Instrument</th><th>Quantity</th><th>Price cents</th><th>Ledger seq</th><th>UTC</th></tr></thead><tbody>'+
+  eventRows(journalRows)+'</tbody></table></div><div class="table-bottom">'+
+  (journalPending?'Loading…':journalRows.length+' event(s) loaded')+' <button data-events-more '+(journalPending||journalCursor===null?'disabled':'')+'>Load older</button></div>';
+}
+async function loadEvents(reset=true){
+ if(!session||journalPending||(!reset&&journalCursor===null))return;
+ const generation=++journalGeneration;
+ journalPending=true;journalError='';
+ if(reset){journalRows=[];journalCursor=null;}
+ if(page==='events')render();
+ try{
+  const result=await api(eventPath({beforeId:reset?null:journalCursor,type:journalType}));
+  if(generation!==journalGeneration||!session)return;
+  journalRows=[...journalRows,...result.items];journalCursor=result.nextBeforeId;
+ }catch(e){if(generation===journalGeneration)journalError=e.message;}
+ finally{if(generation===journalGeneration){journalPending=false;if(page==='events'&&session)render();}}
+}
+function render(){if(!session||!state)return;ticker();let s=stats(state);$('#crumb').textContent=titles[page];$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#content').innerHTML=page==='overview'?overview(s):page==='holdings'?title('Holdings','Your open positions, average cost and unrealized returns.')+'<div class="grid kpis">'+kpi('Invested market value',money(s.market),s.rows.length+' open positions')+kpi('Cost basis',money(s.cost),'Remaining acquisition cost')+kpi('Unrealized P&L',signed(s.unrealized),'At current quotes',cls(s.unrealized))+kpi('Cash',money(state.cash),'Available for simulated orders')+'</div><div class="panel">'+panelHead('Positions')+holdings(s)+'</div>':page==='market'?market():page==='transactions'?transactions():page==='limits'?limits():page==='accounting'?accounting():page==='performance'?performance():page==='benchmark'?benchmark():page==='rebalance'?rebalance():page==='risk'?risk(s):page==='operations'?operations():page==='events'?eventsPage():guide();syncAccessControls();if($('#tradeDialog').open)orderSummary();}
 async function loadLedger(reset=false){
  if(ledgerPending&&!reset)return;
  const token=++ledgerRequest;
@@ -313,7 +342,7 @@ async function loadLedger(reset=false){
  }catch(error){if(token===ledgerRequest)ledgerError=error.message}
  finally{if(token===ledgerRequest){ledgerPending=false;if(page==='transactions')render()}}
 }
-function go(p){if(!session)return;page=p;render();if(page==='transactions')loadLedger(true);if(page==='limits')loadLimitPage(true);if(page==='accounting')loadAccounting();if(page==='performance')loadPerformance();if(page==='benchmark')loadBenchmark();if(page==='operations')loadOperations();window.scrollTo({top:0,behavior:'instant'})}
+function go(p){if(!session)return;page=p;render();if(page==='transactions')loadLedger(true);if(page==='limits')loadLimitPage(true);if(page==='accounting')loadAccounting();if(page==='performance')loadPerformance();if(page==='benchmark')loadBenchmark();if(page==='operations')loadOperations();if(page==='events')loadEvents(true);window.scrollTo({top:0,behavior:'instant'})}
 function orderDraft(){return {symbol:$('#symbol').value,side,quantity:Number($('#qty').value)}}
 function clearReview(){reviewGeneration++;orderReview=null;reviewPending=false;reviewError='';}
 function orderSummary(){
@@ -361,7 +390,7 @@ $('#tradeForm').onsubmit=async e=>{e.preventDefault();if(!canMutate()){toast('Ow
  finally{busy=false;$('#submitTrade').disabled=false;if($('#tradeDialog').open)orderSummary();if(session)snapshotStream.start()}};
 $('#pause').onclick=()=>{if(state&&canMutate())command('/feed?includeTransactions=false',{method:'PUT',body:JSON.stringify({running:!running})})};
 $('#reset').onclick=()=>{if(state&&canMutate()&&confirm('Reset all demo orders and holdings?'))command('/reset?includeTransactions=false',{method:'POST',headers:{'X-Confirm-Reset':'RESET-DEMO'}})};
-document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-session-retry')){initializeSession();return}if(b.dataset.page)go(b.dataset.page);if(b.dataset.go)go(b.dataset.go);if(b.dataset.trade)openTrade(b.dataset.trade);if(b.dataset.side)setSide(b.dataset.side);if(b.dataset.range){range=Number(b.dataset.range);render()}if(b.hasAttribute('data-audit')){b.disabled=true;try{const a=await api('/audit');const node=$('#auditResult');if(node)node.innerHTML='<div class="panel bodypad section"><h2 class="'+(a.reconciled?'pos':'neg')+'">'+(a.reconciled?'Ledger reconciled':'Reconciliation discrepancies')+'</h2><p>'+a.fillCount+' fills replayed · Ledger cash '+money(a.ledgerCash)+' · Stored cash '+money(a.storedCash)+'</p><p>'+a.discrepancies.map(safe).join(' · ')+'</p></div>'}catch(e){toast(e.message)}finally{b.disabled=false}}if(b.hasAttribute('data-limit-audit'))loadLimitAudit();if(b.hasAttribute('data-limit-refresh'))loadLimitPage(true);if(b.hasAttribute('data-limit-more'))loadLimitPage(false);if(b.dataset.limitCancel)cancelLimitOrder(b.dataset.limitCancel,b);if(b.hasAttribute('data-operations-refresh'))loadOperations();if(b.hasAttribute('data-benchmark-refresh'))loadBenchmark();if(b.hasAttribute('data-performance-refresh'))loadPerformance();if(b.hasAttribute('data-accounting-refresh'))loadAccounting();if(b.hasAttribute('data-scenario'))runScenario();if(b.hasAttribute('data-projection'))runProjection();if(b.hasAttribute('data-ledger-refresh'))loadLedger(true);if(b.hasAttribute('data-ledger-more'))loadLedger(false);if(b.hasAttribute('data-execution-report'))loadExecutionReport();if(b.hasAttribute('data-export-all'))exportAllExecutions(b);if(b.hasAttribute('data-export')){let url=URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)],{type:'text/csv'})),a=document.createElement('a');a.href=url;a.download='aperture-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}});
+document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-session-retry')){initializeSession();return}if(b.dataset.page)go(b.dataset.page);if(b.dataset.go)go(b.dataset.go);if(b.dataset.trade)openTrade(b.dataset.trade);if(b.dataset.side)setSide(b.dataset.side);if(b.dataset.range){range=Number(b.dataset.range);render()}if(b.hasAttribute('data-audit')){b.disabled=true;try{const a=await api('/audit');const node=$('#auditResult');if(node)node.innerHTML='<div class="panel bodypad section"><h2 class="'+(a.reconciled?'pos':'neg')+'">'+(a.reconciled?'Ledger reconciled':'Reconciliation discrepancies')+'</h2><p>'+a.fillCount+' fills replayed · Ledger cash '+money(a.ledgerCash)+' · Stored cash '+money(a.storedCash)+'</p><p>'+a.discrepancies.map(safe).join(' · ')+'</p></div>'}catch(e){toast(e.message)}finally{b.disabled=false}}if(b.hasAttribute('data-limit-audit'))loadLimitAudit();if(b.hasAttribute('data-limit-refresh'))loadLimitPage(true);if(b.hasAttribute('data-limit-more'))loadLimitPage(false);if(b.dataset.limitCancel)cancelLimitOrder(b.dataset.limitCancel,b);if(b.hasAttribute('data-operations-refresh'))loadOperations();if(b.hasAttribute('data-events-refresh'))loadEvents(true);if(b.hasAttribute('data-events-more'))loadEvents(false);if(b.hasAttribute('data-benchmark-refresh'))loadBenchmark();if(b.hasAttribute('data-performance-refresh'))loadPerformance();if(b.hasAttribute('data-accounting-refresh'))loadAccounting();if(b.hasAttribute('data-scenario'))runScenario();if(b.hasAttribute('data-projection'))runProjection();if(b.hasAttribute('data-ledger-refresh'))loadLedger(true);if(b.hasAttribute('data-ledger-more'))loadLedger(false);if(b.hasAttribute('data-execution-report'))loadExecutionReport();if(b.hasAttribute('data-export-all'))exportAllExecutions(b);if(b.hasAttribute('data-export')){let url=URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)],{type:'text/csv'})),a=document.createElement('a');a.href=url;a.download='aperture-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}});
 document.addEventListener('submit',e=>{if(e.target.id==='limitForm'){e.preventDefault();placeLimitOrder()}if(e.target.id==='allocationForm'){e.preventDefault();loadAllocation()}});
 document.addEventListener('change',e=>{if(e.target.id==='limitFilter'){limitFilter=e.target.value;loadLimitPage(true)}if(e.target.dataset.limitField){limitDraft[e.target.dataset.limitField]=e.target.value;limitId=null;}if(e.target.id==='filter'){filter=e.target.value;loadLedger(true)}if(e.target.id==='search'){query=e.target.value;loadLedger(true)}if(e.target.id==='vol'){command('/feed',{method:'PUT',body:JSON.stringify({volatility:Number(e.target.value)})})}});
 document.addEventListener('input',e=>{if(e.target.dataset.allocationSymbol){allocationDraft[e.target.dataset.allocationSymbol]=e.target.value;allocationResult=null;allocationError='';allocationGeneration++;const results=$('#allocationResults');if(results)results.textContent='Targets changed; calculate a new preview.';}if(e.target.dataset.limitField){limitDraft[e.target.dataset.limitField]=e.target.value;limitId=null;}if(e.target.id==='reportFrom'||e.target.id==='reportTo'){if(e.target.id==='reportFrom')reportFrom=e.target.value;else reportTo=e.target.value;clearExecutionReport();const node=$('#executionReportResult');if(node)node.textContent='Range changed; calculate a new report.';const button=$('[data-execution-report]');if(button){button.disabled=false;button.textContent='Calculate report';}}if(e.target.dataset.projectionInput)projectionSettings[e.target.dataset.projectionInput]=e.target.value;if(e.target.id==='scenarioDefault')scenarioDefault=e.target.value;if(e.target.dataset.sector)sectorOverrides[e.target.dataset.sector]=e.target.value;});
@@ -370,3 +399,5 @@ setInterval(()=>{if(session&&page==='operations'&&!document.hidden&&!busy)loadOp
 window.addEventListener('pagehide',()=>snapshotStream.stop());
 window.addEventListener('pageshow',event=>{if(event.persisted)initializeSession()});
 initializeSession();
+
+document.addEventListener('change',e=>{if(e.target.id==='eventType'){journalType=e.target.value;loadEvents(true);}});
