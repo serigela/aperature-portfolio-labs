@@ -111,6 +111,18 @@ class LocalSecurityApiTest {
             .andExpect(status().isForbidden());
         mvc.perform(authorized(post("/api/unregistered-command"),OWNER,token)).andExpect(status().isForbidden());
     }
+    @Test void eventJournalIsReadOnlyAndUsesExistingRoleBoundary() throws Exception{
+        mvc.perform(get("/api/events")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/events/recent").header("Authorization",OBSERVER))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.items").isArray());
+        mvc.perform(get("/api/events").header("Authorization",OWNER).param("limit","201"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").isNotEmpty());
+        mvc.perform(get("/api/events").header("Authorization",OWNER).param("type","UNKNOWN"))
+            .andExpect(status().isBadRequest());
+        var token=token(OWNER);
+        mvc.perform(authorized(post("/api/events"),OWNER,token)).andExpect(status().isForbidden());
+    }
     @Test void observerCanReadExportAndStreamButAnonymousCannot() throws Exception{
         mvc.perform(get("/api/executions/export")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/stream")).andExpect(status().isUnauthorized());
