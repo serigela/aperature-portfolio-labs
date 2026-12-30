@@ -17,7 +17,7 @@
 | P1 | Reconciliation scheduling | Implemented local bounded dual-audit cache, explicit outcomes and timer; external alerts and checkpoints remain |
 | P1 | Quotes via SSE | Implemented latest-state SSE and REST fallback; durable delivery and gap recovery remain |
 | P1 | Ledger pagination | API and dashboard implemented; compact snapshot polling, filtered cursors and loaded-row CSV |
-| P2 | Kafka transactional outbox | DB commit creates event; consumer deduplicates |
+| P2 | Kafka transactional outbox | Local transactional event capture and cursor replay implemented; durable consumer checkpoint, broker delivery, retry, retention and deduplication remain |
 | P2 | Observability | Server-generated request IDs and reconciliation timer implemented; distributed traces, rejection metrics and alerting remain |
 | P2 | Portfolio risk service | Separate asynchronous read model, defined model assumptions and confidence intervals |
 | P2 | Browser E2E tests | Cover trade, rejection, CSV, refresh persistence and mobile viewport |
