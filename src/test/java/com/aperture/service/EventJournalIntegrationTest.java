@@ -23,6 +23,19 @@ class EventJournalIntegrationTest {
     private int count(String type,String request){
         return db.queryForObject("SELECT COUNT(*) FROM financial_event WHERE event_type=? AND request_id=?",Integer.class,type,request);
     }
+    @Test void journalAndFinancialRowsRollBackTogether(){
+        var before=portfolio.snapshot(false);
+        assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status->{
+            portfolio.execute(new PortfolioService.Order("rolled-back","AAPL",buy,1,null));
+            assertEquals(1,count("FILL_EXECUTED","rolled-back"));
+            throw new IllegalStateException("Simulated rollback");
+        }));
+        assertEquals(before,portfolio.snapshot(false));
+        assertEquals(0,count("FILL_EXECUTED","rolled-back"));
+        assertTrue(portfolio.reconcile().reconciled());
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,
+            ()->journal.append(JournalEvent.Draft.reset(0,1)));
+    }
     @Test void descendingInspectionDoesNotDuplicateWhenNewEventsArrive(){
         for(int i=0;i<3;i++)portfolio.execute(new PortfolioService.Order("recent-"+i,"AAPL",buy,1,null));
         var first=journal.recent(null,2,null);
