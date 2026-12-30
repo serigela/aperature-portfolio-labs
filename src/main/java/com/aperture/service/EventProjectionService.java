@@ -30,6 +30,13 @@ public class EventProjectionService {
                 p.submitted(),p.cancelled(),p.matched(),p.rejected(),p.resets(),p.lastResetId())!=1)
             throw new IllegalStateException("Projection checkpoint missing");
     }
+    public record Status(EventProjection totals,long pendingCount,long latestEventId){}
+    @Transactional
+    public Status status(){
+        var totals=locked();
+        return db.queryForObject("SELECT COUNT(*) AS pending, COALESCE(MAX(event_id),?) AS latest FROM financial_event WHERE event_id>?",
+            (r,i)->new Status(totals,r.getLong("pending"),r.getLong("latest")),totals.cursor(),totals.cursor());
+    }
     public record Batch(int processedInBatch,EventProjection totals,boolean hasMore){}
     /** Serialized workers fold a bounded committed page and save totals + cursor atomically. */
     @Transactional
