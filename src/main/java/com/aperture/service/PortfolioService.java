@@ -54,20 +54,20 @@ public class PortfolioService implements ApplicationRunner {
     }
     private void seed() {
         if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account", Integer.class)) == 0)
-            db.update("INSERT INTO account VALUES (1,?,0,0,0,TRUE,1.0)", PortfolioMath.STARTING_CASH);
+            db.update("INSERT INTO account(id,cash,realized,seq,tick,running,volatility) VALUES (1,?,0,0,0,TRUE,1.0)", PortfolioMath.STARTING_CASH);
         else db.update("UPDATE account SET cash=?,realized=0,seq=0,tick=0,running=TRUE,volatility=1.0 WHERE id=1",PortfolioMath.STARTING_CASH);
         for (Instrument a:Instrument.UNIVERSE)
-            db.update("INSERT INTO quote VALUES (?,?,?)",a.symbol(),a.initialPrice(),Math.round(a.initialPrice()*.99));
+            db.update("INSERT INTO quote(symbol,price,reference_price) VALUES (?,?,?)",a.symbol(),a.initialPrice(),Math.round(a.initialPrice()*.99));
         long[][] seeds={{60,17800},{40,39900},{110,11900},{40,21800},{25,54800},{25,23500}};
         long cash=PortfolioMath.STARTING_CASH, time=System.currentTimeMillis()-7*86400000L;
         for (int i=0;i<seeds.length;i++) {
             String symbol=Instrument.UNIVERSE.get(i).symbol();long qty=seeds[i][0],price=seeds[i][1],total=qty*price;
-            db.update("INSERT INTO portfolio_position VALUES (?,?,?)",symbol,qty,total);
-            db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)","seed-"+symbol,i+1,symbol,"buy",qty,price,total,0,time);
+            db.update("INSERT INTO portfolio_position(symbol,qty,cost) VALUES (?,?,?)",symbol,qty,total);
+            db.update("INSERT INTO trade_fill(request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (?,?,?,?,?,?,?,?,?)","seed-"+symbol,i+1,symbol,"buy",qty,price,total,0,time);
             cash-=total;
         }
         db.update("UPDATE account SET cash=?,seq=? WHERE id=1",cash,seeds.length);
-        db.update("INSERT INTO equity_snapshot VALUES (0,?,?,0.0)",System.currentTimeMillis(), equity(cash));
+        db.update("INSERT INTO equity_snapshot(tick,observed_at,equity,tick_return) VALUES (0,?,?,0.0)",System.currentTimeMillis(), equity(cash));
     }
     private Account account() {
         // Every reader/writer uses one database mutex. A snapshot cannot observe half an execution.
@@ -237,10 +237,10 @@ public class PortfolioService implements ApplicationRunner {
         long seq=Math.addExact(a.seq,1), time=System.currentTimeMillis();
         long realized=Math.addExact(a.realized,fill.realized());
         if(fill.position().qty()==0) db.update("DELETE FROM portfolio_position WHERE symbol=?",order.symbol);
-        else if(old.qty()==0) db.update("INSERT INTO portfolio_position VALUES (?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
+        else if(old.qty()==0) db.update("INSERT INTO portfolio_position(symbol,qty,cost) VALUES (?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
         else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
         db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),realized,seq);
-        db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
+        db.update("INSERT INTO trade_fill(request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
         journal.append(JournalEvent.Draft.fill(order.id,order.symbol,order.side,order.qty,price,seq,time));
         return new Transaction(order.id,order.symbol,order.qty,price,order.side,time,fill.realized(),fill.total(),"FILLED",seq);
     }
@@ -261,7 +261,7 @@ public class PortfolioService implements ApplicationRunner {
         }
         long current=equity(a.cash),tick=a.tick+1;
         db.update("UPDATE account SET tick=? WHERE id=1",tick);
-        db.update("INSERT INTO equity_snapshot VALUES (?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
+        db.update("INSERT INTO equity_snapshot(tick,observed_at,equity,tick_return) VALUES (?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
         db.update("INSERT INTO benchmark_tick (tick,benchmark_return) VALUES (?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
         db.update("DELETE FROM benchmark_tick WHERE tick<?",Math.max(0,tick-299));
         db.update("DELETE FROM equity_snapshot WHERE tick<?",Math.max(0,tick-299));
