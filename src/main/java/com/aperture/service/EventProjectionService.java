@@ -20,12 +20,12 @@ public class EventProjectionService {
             r.getLong("cancelled"),r.getLong("matched"),r.getLong("rejected"),r.getLong("resets"),r.getLong("last_reset"));
     }
     private EventProjection locked(){
-        return Objects.requireNonNull(db.queryForObject("SELECT * FROM event_projection WHERE id=1 FOR UPDATE",this::map));
+        return Objects.requireNonNull(db.queryForObject("SELECT * FROM event_projection WHERE id=1 AND account_id=1 FOR UPDATE",this::map));
     }
     private void persist(EventProjection p){
         if(db.update("""
             UPDATE event_projection SET cursor_id=?,processed=?,buy_fills=?,sell_fills=?,buy_notional=?,
-                sell_notional=?,submitted=?,cancelled=?,matched=?,rejected=?,resets=?,last_reset=? WHERE id=1
+                sell_notional=?,submitted=?,cancelled=?,matched=?,rejected=?,resets=?,last_reset=? WHERE id=1 AND account_id=1
             """,p.cursor(),p.processed(),p.buyFills(),p.sellFills(),p.buyNotionalCents(),p.sellNotionalCents(),
                 p.submitted(),p.cancelled(),p.matched(),p.rejected(),p.resets(),p.lastResetId())!=1)
             throw new IllegalStateException("Projection checkpoint missing");
@@ -34,7 +34,7 @@ public class EventProjectionService {
     @Transactional
     public Status status(){
         var totals=locked();
-        return db.queryForObject("SELECT COUNT(*) AS pending, COALESCE(MAX(event_id),?) AS latest FROM financial_event WHERE event_id>?",
+        return db.queryForObject("SELECT COUNT(*) AS pending, COALESCE(MAX(event_id),?) AS latest FROM financial_event WHERE account_id=1 AND event_id>?",
             (r,i)->new Status(totals,r.getLong("pending"),r.getLong("latest")),totals.cursor(),totals.cursor());
     }
     public record Audit(boolean reconciled,EventProjection stored,EventProjection expected){}
@@ -54,7 +54,7 @@ public class EventProjectionService {
               COALESCE(SUM(CASE WHEN event_type='LIMIT_REJECTED' THEN 1 ELSE 0 END),0) AS rejected,
               COALESCE(SUM(CASE WHEN event_type='DEMO_RESET' THEN 1 ELSE 0 END),0) AS resets,
               COALESCE(MAX(CASE WHEN event_type='DEMO_RESET' THEN event_id ELSE 0 END),0) AS last_reset
-              FROM financial_event WHERE event_id<=?
+              FROM financial_event WHERE account_id=1 AND event_id<=?
             """,this::map,p.cursor());
         return new Audit(p.equals(expected),p,expected);
     }
