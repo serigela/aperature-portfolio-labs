@@ -61,3 +61,18 @@ Next: implement authenticated account ownership across schema, orders, positions
 Next: durable consumer checkpoint and idempotent projection; then account-scoped
 schema and authorization. The event journal is single-account, local only, and
 does not represent broker delivery or real trades.
+
+
+## 2026-12-29 — Durable consumer projection
+
+- Added V6 checkpoint migration; fold committed events into lifetime exact-cent
+  totals with a row-locked bounded consumer transaction.
+- Added pending row/high-water visibility, independent SQL reconciliation,
+  role-protected manual advance, terminal checkpoint controls and tests for
+  retries, competing workers, rollback, reset and PostgreSQL.
+- Added study lab and API contract. No Kafka, real money, external delivery or
+  multi-account claims. Full Java/PostgreSQL verification runs in CI; this
+  workspace lacks Maven and javac. Node and shell checks run locally.
+
+Next: account-scoped ownership and isolation, durable broker-delivery
+checkpoints, retention and bounded reconciliation policies.
