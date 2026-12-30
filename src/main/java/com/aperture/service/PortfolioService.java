@@ -63,7 +63,7 @@ public class PortfolioService implements ApplicationRunner {
         for (int i=0;i<seeds.length;i++) {
             String symbol=Instrument.UNIVERSE.get(i).symbol();long qty=seeds[i][0],price=seeds[i][1],total=qty*price;
             db.update("INSERT INTO portfolio_position(account_id,symbol,qty,cost) VALUES (1,?,?,?)",symbol,qty,total);
-            db.update("INSERT INTO trade_fill(request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (?,?,?,?,?,?,?,?,?)","seed-"+symbol,i+1,symbol,"buy",qty,price,total,0,time);
+            db.update("INSERT INTO trade_fill(account_id,request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (1,?,?,?,?,?,?,?,?,?)","seed-"+symbol,i+1,symbol,"buy",qty,price,total,0,time);
             cash-=total;
         }
         db.update("UPDATE account SET cash=?,seq=? WHERE id=1",cash,seeds.length);
@@ -101,7 +101,7 @@ public class PortfolioService implements ApplicationRunner {
         List<Snapshot> history=db.query("SELECT observed_at,equity FROM equity_snapshot ORDER BY tick",(rs,i)->new Snapshot(rs.getLong(1),rs.getLong(2)));
         List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
-                includeTransactions?db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
+                includeTransactions?db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
     }
     /** Capture the allocation input under the same account mutex as trading. */
     @Transactional
@@ -130,14 +130,14 @@ public class PortfolioService implements ApplicationRunner {
         Account a=account();
         int max=com.aperture.domain.LotAccounting.MAX_FILLS;
         if(a.seq()>max)throw new IllegalArgumentException("Accounting comparison supports up to 25000 fills");
-        List<Transaction> executions=db.query("SELECT * FROM trade_fill ORDER BY seq LIMIT ?",this::mapTrade,max+1);
+        List<Transaction> executions=db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq LIMIT ?",this::mapTrade,max+1);
         return new AccountingSample(a,Map.copyOf(positions()),Map.copyOf(quotes("price")),List.copyOf(executions));
     }
     /** Filter at the database and capture marks/ledger under a single account lock. */
     @Transactional
     public ExecutionSample executionSample(com.aperture.domain.ExecutionFilter filter) {
         Account a=account();
-        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE 1=1");
+        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE account_id=1");
         List<Object> args=new ArrayList<>();
         if(filter.fromSeq()!=null){sql.append(" AND seq>=?");args.add(filter.fromSeq());}
         if(filter.toSeq()!=null){sql.append(" AND seq<=?");args.add(filter.toSeq());}
@@ -156,7 +156,7 @@ public class PortfolioService implements ApplicationRunner {
             throw new IllegalArgumentException("Limit must be 1–200 and cursor positive");
         if(symbol!=null && Instrument.UNIVERSE.stream().noneMatch(i->i.symbol().equals(symbol)))
             throw new IllegalArgumentException("Unknown instrument");
-        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE 1=1");
+        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE account_id=1");
         List<Object> args=new ArrayList<>();
         if(beforeSeq!=null){sql.append(" AND seq<?");args.add(beforeSeq);}
         if(symbol!=null){sql.append(" AND symbol=?");args.add(symbol);}
@@ -186,7 +186,7 @@ public class PortfolioService implements ApplicationRunner {
             if(!prior.get().matches(request))throw new OrderConflict("Order ID already used for a different limit order");
             return prior.get();
         }
-        if(!db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,request.id()).isEmpty())
+        if(!db.query("SELECT * FROM trade_fill WHERE account_id=1 AND request_id=?",this::mapTrade,request.id()).isEmpty())
             throw new OrderConflict("Order ID already used for an execution");
         if(limitOrders.openCount()>=LimitOrder.MAX_OPEN||limitOrders.count()>=LimitOrder.MAX_RETAINED)
             throw new IllegalArgumentException("Limit order capacity reached");
@@ -218,7 +218,7 @@ public class PortfolioService implements ApplicationRunner {
             throw new IllegalArgumentException("Invalid order request");
         Account a=account();
         if(limitOrders.find(order.id).isPresent())throw new OrderConflict("Order ID belongs to a limit order");
-        var existing=db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,order.id);
+        var existing=db.query("SELECT * FROM trade_fill WHERE account_id=1 AND request_id=?",this::mapTrade,order.id);
         if(!existing.isEmpty()){
             Transaction t=existing.getFirst();
             if(!t.symbol.equals(order.symbol)||t.qty!=order.qty||t.side!=order.side)
@@ -240,7 +240,7 @@ public class PortfolioService implements ApplicationRunner {
         else if(old.qty()==0) db.update("INSERT INTO portfolio_position(account_id,symbol,qty,cost) VALUES (1,?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
         else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE account_id=1 AND symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
         db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),realized,seq);
-        db.update("INSERT INTO trade_fill(request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
+        db.update("INSERT INTO trade_fill(account_id,request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (1,?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
         journal.append(JournalEvent.Draft.fill(order.id,order.symbol,order.side,order.qty,price,seq,time));
         return new Transaction(order.id,order.symbol,order.qty,price,order.side,time,fill.realized(),fill.total(),"FILLED",seq);
     }
@@ -307,7 +307,7 @@ public class PortfolioService implements ApplicationRunner {
         Account a=account();
         if(a.seq()>ReconciliationCheck.MAX_FILLS||limitOrders.count()>LimitOrder.MAX_RETAINED)
             return ReconciliationCheck.capacity(a.tick(),a.seq());
-        var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq LIMIT ?",this::mapTrade,ReconciliationCheck.MAX_FILLS+1);
+        var ledger=db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq LIMIT ?",this::mapTrade,ReconciliationCheck.MAX_FILLS+1);
         if(ledger.size()>ReconciliationCheck.MAX_FILLS)
             return ReconciliationCheck.capacity(a.tick(),a.seq());
         var accountAudit=reconcileLocked(a,ledger);
@@ -318,7 +318,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public Audit reconcile(){
         Account a=account();
-        var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq",this::mapTrade);
+        var ledger=db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq",this::mapTrade);
         return reconcileLocked(a,ledger);
     }
     private Audit reconcileLocked(Account a,List<Transaction> ledger){
