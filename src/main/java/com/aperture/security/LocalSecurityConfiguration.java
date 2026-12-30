@@ -45,7 +45,7 @@ public class LocalSecurityConfiguration {
                     .requestMatchers(HttpMethod.GET,"/","/index.html","/*.js","/*.css","/favicon.ico","/api/**").hasAnyRole("OWNER","OBSERVER")
                     .requestMatchers(HttpMethod.HEAD,"/","/index.html","/*.js","/*.css","/favicon.ico","/api/**").hasAnyRole("OWNER","OBSERVER")
                     .requestMatchers(HttpMethod.POST,"/api/rebalance/preview","/api/risk/stress").hasAnyRole("OWNER","OBSERVER")
-                    .requestMatchers(HttpMethod.POST,"/api/orders","/api/limit-orders","/api/limit-orders/*/cancel","/api/reset").hasRole("OWNER")
+                    .requestMatchers(HttpMethod.POST,"/api/orders","/api/limit-orders","/api/limit-orders/*/cancel","/api/reset","/api/events/projection/advance").hasRole("OWNER")
                     .requestMatchers(HttpMethod.PUT,"/api/feed").hasRole("OWNER")
                     .anyRequest().denyAll());
         }
