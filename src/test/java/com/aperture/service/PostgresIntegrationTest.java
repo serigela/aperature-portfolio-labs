@@ -43,7 +43,7 @@ class PostgresIntegrationTest {
     }
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
-        assertEquals(6, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
+        assertEquals(7, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
         var before=service.snapshot();
         var prior=journal.recent(null,1,null).items().getFirst().eventId();
         var req=new PortfolioService.Order("postgres-retry","AAPL",Side.buy,1,null);
