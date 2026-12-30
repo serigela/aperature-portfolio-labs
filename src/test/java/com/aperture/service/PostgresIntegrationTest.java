@@ -26,6 +26,21 @@ class PostgresIntegrationTest {
     @Autowired ExecutionReportService executionReports;
     @Autowired BenchmarkService benchmark;
     @Autowired EventJournal journal;
+    @Autowired EventProjectionService consumer;
+    @Test void postgresProjectionCatchesUpAndPreservesLifetimeTotalsAcrossReset(){
+        service.reset();
+        while(consumer.advance(200).hasMore()){}
+        var before=consumer.status().totals();
+        var fill=service.execute(new PortfolioService.Order("pg-project","AAPL",Side.buy,1,null));
+        service.reset();
+        var batch=consumer.advance(10);
+        assertEquals(2,batch.processedInBatch());
+        assertEquals(before.buyNotionalCents()+fill.total(),batch.totals().buyNotionalCents());
+        assertEquals(before.resets()+1,batch.totals().resets());
+        assertEquals(batch.totals().cursor(),batch.totals().lastResetId());
+        assertEquals(0,consumer.advance(10).processedInBatch());
+        assertTrue(consumer.audit().reconciled());
+    }
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
         assertEquals(6, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
