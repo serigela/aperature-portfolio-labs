@@ -31,3 +31,14 @@ Keep the running service bound to loopback; a public source repository does not 
 - Local Host allowlist mitigates common browser DNS-rebinding attempts, but is not a network firewall. Do not override the loopback deployment boundary.
 - Fixed authentication outcome metrics contain neither usernames nor credentials. The client revokes capabilities after session verification failure and never automatically retries writes.
 - See [local access setup and limitations](LOCAL_ACCESS.md). Separate account ownership remains unimplemented.
+
+### Ownership boundary (single-account foundation)
+
+V7 marks account-owned rows and scopes persistence reads/writes to the fixed,
+server-side local account. Neither the owner nor observer role maps to a
+different portfolio; a caller cannot select a different account. This is not
+multi-tenant authentication or tenant isolation. Before enabling multiple
+accounts, introduce principal-to-account membership, composite business keys,
+per-account consumer checkpoints, authorization checks and cross-account
+negative tests. Shared simulated quote state must also be separated from
+account reset behavior.
