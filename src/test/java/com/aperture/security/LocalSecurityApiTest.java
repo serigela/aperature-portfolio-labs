@@ -111,6 +111,19 @@ class LocalSecurityApiTest {
             .andExpect(status().isForbidden());
         mvc.perform(authorized(post("/api/unregistered-command"),OWNER,token)).andExpect(status().isForbidden());
     }
+    @Test void projectionReadsAreSharedButAdvanceRequiresOwnerAndCsrf() throws Exception{
+        mvc.perform(get("/api/events/projection")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/events/projection").header("Authorization",OBSERVER))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.pendingCount").isNumber());
+        mvc.perform(get("/api/events/projection/audit").header("Authorization",OBSERVER))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.reconciled").isBoolean());
+        var observer=token(OBSERVER);var owner=token(OWNER);
+        mvc.perform(authorized(post("/api/events/projection/advance"),OBSERVER,observer)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/events/projection/advance").header("Authorization",OWNER)).andExpect(status().isForbidden());
+        mvc.perform(authorized(post("/api/events/projection/advance").param("limit","201"),OWNER,owner)).andExpect(status().isBadRequest());
+        mvc.perform(authorized(post("/api/events/projection/advance"),OWNER,owner))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.processedInBatch").isNumber());
+    }
     @Test void eventJournalIsReadOnlyAndUsesExistingRoleBoundary() throws Exception{
         mvc.perform(get("/api/events")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/events/recent").header("Authorization",OBSERVER))
