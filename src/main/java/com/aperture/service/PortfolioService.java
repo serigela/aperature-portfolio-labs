@@ -113,7 +113,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public BenchmarkSample benchmarkSample(){
         Account a=account();
-        var pairs=db.query("SELECT e.tick,e.tick_return,b.benchmark_return FROM equity_snapshot e JOIN benchmark_tick b ON e.tick=b.tick ORDER BY e.tick",
+        var pairs=db.query("SELECT e.tick,e.tick_return,b.benchmark_return FROM equity_snapshot e JOIN benchmark_tick b ON e.tick=b.tick AND e.account_id=b.account_id WHERE e.account_id=1 ORDER BY e.tick",
             (rs,i)->new com.aperture.domain.BenchmarkAnalytics.Pair(rs.getLong(1),rs.getDouble(2),rs.getDouble(3)));
         return new BenchmarkSample(a.tick(),a.seq(),List.copyOf(pairs));
     }
@@ -262,8 +262,8 @@ public class PortfolioService implements ApplicationRunner {
         long current=equity(a.cash),tick=a.tick+1;
         db.update("UPDATE account SET tick=? WHERE id=1",tick);
         db.update("INSERT INTO equity_snapshot(account_id,tick,observed_at,equity,tick_return) VALUES (1,?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
-        db.update("INSERT INTO benchmark_tick (tick,benchmark_return) VALUES (?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
-        db.update("DELETE FROM benchmark_tick WHERE tick<?",Math.max(0,tick-299));
+        db.update("INSERT INTO benchmark_tick (account_id,tick,benchmark_return) VALUES (1,?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
+        db.update("DELETE FROM benchmark_tick WHERE account_id=1 AND tick<?",Math.max(0,tick-299));
         db.update("DELETE FROM equity_snapshot WHERE account_id=1 AND tick<?",Math.max(0,tick-299));
         matchLimits();
     }
