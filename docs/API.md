@@ -145,3 +145,23 @@ GET /api/session returns mode (DEMO or LOCAL_AUTH), username (null in demo), rol
 Owner-only routes: POST /api/orders, POST /api/limit-orders, POST /api/limit-orders/{id}/cancel, POST /api/reset, PUT /api/feed and the Actuator paths. Both identities may GET portfolio data, stream and export, or POST /api/rebalance/preview and /api/risk/stress with a valid CSRF token. Unlisted mutations default to denial. A 401 response challenges for local credentials; a 403 indicates denial or expired/invalid verification. Never automatically replay a mutation after an ambiguous result. Existing request ID idempotency remains distinct from access checks.
 
 Aperture remains one shared simulated account. The optional role split is not tenant isolation or a production authentication architecture.
+
+
+## Financial event journal (local, V1)
+
+- `GET /api/events?afterId=0&limit=50&type=FILL_EXECUTED` returns ordered
+  `items`, `nextAfterId`, and `hasMore`. Omit the type to replay all changes.
+  Advance a consumer checkpoint only after processing every returned event;
+  an empty page leaves the cursor unchanged. IDs may contain gaps after rollback.
+- `GET /api/events/recent?beforeId=123&limit=50` returns newest first and
+  `nextBeforeId` (null at the end). Both endpoints allow 1–200 rows and optional
+  exact event-type filters. They are read-only, no-store and use existing owner/
+  observer local access rules.
+- Event types: FILL_EXECUTED, LIMIT_SUBMITTED, LIMIT_CANCELLED, LIMIT_FILLED,
+  LIMIT_REJECTED, DEMO_RESET. Prices represent actual cents for fills and limit
+  cents for conditional order events. Reset markers have the new seed ledger
+  sequence, but no order identifier. The initial bootstrap and historical
+  pre-migration fills are not backfilled. Request IDs and ledger sequences can
+  recur after reset; use event ID, not order ID, for replay deduplication.
+- This is a transactional-outbox foundation, not a message broker, delivery
+  acknowledgement or guarantee of tenant isolation. No external messages are sent.

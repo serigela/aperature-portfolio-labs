@@ -83,3 +83,15 @@ Synthetic price updates share a common market component and instrument-specific 
 ## Production evolution
 
 A multi-tenant design would use account IDs in all keys and foreign keys, account-scoped locks, identity-derived authorization, versioned migrations, outbox + Kafka for event publication, durable history and separate risk/read projections. A trade processor must be idempotent even after service or broker retries. Do not assume that Kafka delivers an atomic SQL commit and event without an outbox or equivalent protocol.
+
+
+### Durable financial event boundary
+
+V5 introduces `financial_event`, an append-only application journal independent
+of mutable trading tables. Every non-seed successful fill, conditional order
+transition, and explicit reset appends under the existing account mutex and
+database transaction; a rollback removes the event and the associated trading
+mutation. A reset preserves journal IDs. Readers can use ascending replay or
+descending audit inspection. The journal grows locally; production retention,
+consumer offsets, broker publishing, per-account scoping and external delivery
+guarantees are deliberately not implemented.
