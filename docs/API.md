@@ -165,3 +165,23 @@ Aperture remains one shared simulated account. The optional role split is not te
   recur after reset; use event ID, not order ID, for replay deduplication.
 - This is a transactional-outbox foundation, not a message broker, delivery
   acknowledgement or guarantee of tenant isolation. No external messages are sent.
+
+
+### Local event projection
+
+`GET /api/events/projection` returns lifetime observed totals, checkpoint
+(cursor), actual pending row count and latest observed event ID. A pending
+count is not computed from an ID difference: rollbacks can leave gaps.
+`POST /api/events/projection/advance?limit=100` (1–200) performs one bounded
+batch, requires owner + CSRF in authenticated local mode, and returns
+processedInBatch, totals and hasMore. It never places orders. Observer users
+may read status and `GET /api/events/projection/audit`. The audit independently
+aggregates the processed prefix and reports reconciliation without repairing
+data. It scans the retained processed history; this is a local learning tool,
+not a bounded production audit service.
+
+Lifetime notional counts only FILL_EXECUTED events, using exact integer cents.
+LIMIT_FILLED is an order lifecycle event and does not count a second fill.
+Reset markers do not clear historical totals; pre-V5 fills and initial seed
+positions are excluded. The checkpoint is committed with the read model in
+one transaction. No external delivery or Kafka broker is configured.

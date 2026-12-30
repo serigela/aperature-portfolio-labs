@@ -40,5 +40,10 @@ curl -fsS "$base/api/limit-orders/audit" | python3 -c 'import json,sys; assert j
 curl -fsS "$base/api/events?limit=20" | python3 -c 'import json,sys; x=json.load(sys.stdin); e=[r for r in x["items"] if r["requestId"]=="smoke-limit"]; assert [r["type"] for r in e]==["LIMIT_SUBMITTED","LIMIT_CANCELLED"]'
 curl -fsS "$base/api/events/recent?type=LIMIT_CANCELLED&limit=1" | python3 -c 'import json,sys; assert json.load(sys.stdin)["items"][0]["requestId"]=="smoke-limit"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/events?limit=201")" = 400
+curl -fsS "$base/event-projection.js" >/dev/null
+curl -fsS "$base/api/events/projection" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["pendingCount"]>=2'
+curl -fsS -X POST "$base/api/events/projection/advance?limit=200" | python3 -c 'import json,sys; assert json.load(sys.stdin)["processedInBatch"]>=2'
+curl -fsS "$base/api/events/projection/audit" | python3 -c 'import json,sys; assert json.load(sys.stdin)["reconciled"]'
+curl -fsS -X POST "$base/api/events/projection/advance?limit=200" | python3 -c 'import json,sys; assert json.load(sys.stdin)["processedInBatch"]==0'
 echo 'Packaged application smoke checks passed'
 bash scripts/auth-smoke-test.sh

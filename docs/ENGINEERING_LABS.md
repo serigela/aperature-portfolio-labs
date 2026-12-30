@@ -73,3 +73,16 @@ Next design exercise: implement a durable per-consumer checkpoint and an
 idempotent read model. Explain how a future Kafka publisher can retry without
 claiming exactly-once transport. Retention, backpressure, dead-letter policies
 and multi-account ownership must be designed before broadening use.
+
+
+## Lab — durable consumer checkpoint
+
+1. Open Event journal and note the pending row count. Submit a simulated trade
+   and refresh; the journal has advanced, but the consumer may lag.
+2. Process next 100; check exact-cent totals, checkpoint and audit. Repeat
+   the operation when caught up: the second batch processes zero.
+3. Examine the rollback and competing-worker tests. An interrupted transaction
+   cannot persist a cursor without its materialized totals.
+4. Reset the demo. Observe the reset marker and retain lifetime totals.
+5. Discuss how to extend this one local consumer to durable, per-account
+   offsets, retention, an external broker, poison-event isolation and retries.
