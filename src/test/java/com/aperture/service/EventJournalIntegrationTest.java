@@ -23,6 +23,15 @@ class EventJournalIntegrationTest {
     private int count(String type,String request){
         return db.queryForObject("SELECT COUNT(*) FROM financial_event WHERE event_type=? AND request_id=?",Integer.class,type,request);
     }
+    @Test void descendingInspectionDoesNotDuplicateWhenNewEventsArrive(){
+        for(int i=0;i<3;i++)portfolio.execute(new PortfolioService.Order("recent-"+i,"AAPL",buy,1,null));
+        var first=journal.recent(null,2,null);
+        assertEquals(java.util.List.of("recent-2","recent-1"),first.items().stream().map(JournalEvent::requestId).toList());
+        portfolio.execute(new PortfolioService.Order("recent-new","AAPL",buy,1,null));
+        var older=journal.recent(first.nextBeforeId(),2,null);
+        assertEquals(java.util.List.of("recent-0"),older.items().stream().map(JournalEvent::requestId).toList());
+        assertNull(older.nextBeforeId());
+    }
     @Test void ascendingReplaySupportsStableBoundedCursorAndTypeFilter(){
         portfolio.execute(new PortfolioService.Order("replay-a","AAPL",buy,1,null));
         portfolio.placeLimit(new LimitOrder.Request("replay-limit","AAPL",buy,1,1));

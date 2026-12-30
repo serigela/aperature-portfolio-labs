@@ -43,6 +43,22 @@ public class EventJournal {
         var items=List.copyOf(rows.subList(0,Math.min(rows.size(),limit)));
         return new ReplayPage(items,items.isEmpty()?afterId:items.getLast().eventId(),rows.size()>limit);
     }
+    public record RecentPage(List<JournalEvent> items,Long nextBeforeId){}
+    /** Newest-first inspection; independent of consumer replay checkpoints. */
+    @Transactional(readOnly=true)
+    public RecentPage recent(Long beforeId,int limit,JournalEvent.Type type){
+        validateLimit(limit);
+        if(beforeId!=null&&beforeId<1)throw new IllegalArgumentException("Event cursor must be positive");
+        var sql=new StringBuilder("SELECT * FROM financial_event WHERE 1=1");
+        var args=new ArrayList<Object>();
+        if(beforeId!=null){sql.append(" AND event_id<?");args.add(beforeId);}
+        if(type!=null){sql.append(" AND event_type=?");args.add(type.name());}
+        sql.append(" ORDER BY event_id DESC LIMIT ?");args.add(limit+1);
+        var rows=db.query(sql.toString(),this::map,args.toArray());
+        var items=List.copyOf(rows.subList(0,Math.min(rows.size(),limit)));
+        return new RecentPage(items,rows.size()>limit?items.getLast().eventId():null);
+    }
+
     @Transactional(propagation=Propagation.MANDATORY)
     public void append(JournalEvent.Draft event){
         int rows=db.update("""
