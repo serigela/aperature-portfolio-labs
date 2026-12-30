@@ -1,6 +1,7 @@
 package com.aperture.service;
 
 import com.aperture.domain.Instrument;
+import com.aperture.domain.JournalEvent;
 import com.aperture.domain.LimitOrder;
 import com.aperture.domain.LedgerReconciliation;
 import com.aperture.domain.ReconciliationCheck;
@@ -22,8 +23,9 @@ public class PortfolioService implements ApplicationRunner {
     private final JdbcTemplate db;
     private final LimitOrderBook limitOrders;
     private final ApplicationEventPublisher events;
-    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders,ApplicationEventPublisher events) {
-        this.db=db;this.limitOrders=limitOrders;this.events=events;
+    private final EventJournal journal;
+    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders,ApplicationEventPublisher events,EventJournal journal) {
+        this.db=db;this.limitOrders=limitOrders;this.events=events;this.journal=journal;
     }
 
     public record DemoReset() {}
@@ -188,7 +190,9 @@ public class PortfolioService implements ApplicationRunner {
             throw new OrderConflict("Order ID already used for an execution");
         if(limitOrders.openCount()>=LimitOrder.MAX_OPEN||limitOrders.count()>=LimitOrder.MAX_RETAINED)
             throw new IllegalArgumentException("Limit order capacity reached");
-        return limitOrders.insert(request,a.tick());
+        var submitted=limitOrders.insert(request,a.tick());
+        journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_SUBMITTED,submitted));
+        return submitted;
     }
     @Transactional
     public LimitOrder.Page limitPage(Long before,int limit,LimitOrder.Status status){
@@ -204,7 +208,9 @@ public class PortfolioService implements ApplicationRunner {
         var order=limitOrders.find(id).orElseThrow(()->new IllegalArgumentException("Unknown limit order"));
         if(order.status()==LimitOrder.Status.CANCELLED)return order;
         if(order.status()!=LimitOrder.Status.OPEN)throw new OrderConflict("Only open limit orders can be cancelled");
-        return limitOrders.finish(id,LimitOrder.Status.CANCELLED,null,"Cancelled by user");
+        var cancelled=limitOrders.finish(id,LimitOrder.Status.CANCELLED,null,"Cancelled by user");
+        journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_CANCELLED,cancelled));
+        return cancelled;
     }
     @Transactional
     public Transaction execute(Order order) {
@@ -235,6 +241,7 @@ public class PortfolioService implements ApplicationRunner {
         else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
         db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),realized,seq);
         db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
+        journal.append(JournalEvent.Draft.fill(order.id,order.symbol,order.side,order.qty,price,seq,time));
         return new Transaction(order.id,order.symbol,order.qty,price,order.side,time,fill.realized(),fill.total(),"FILLED",seq);
     }
     @Transactional
@@ -270,10 +277,12 @@ public class PortfolioService implements ApplicationRunner {
             try{
                 fill=executeLocked(new Order(order.id(),order.symbol(),order.side(),order.quantity(),mark),account());
             }catch(IllegalArgumentException|ArithmeticException invalid){
-                limitOrders.finish(order.id(),LimitOrder.Status.REJECTED,null,"Insufficient funds/inventory or accounting limit");
+                var rejected=limitOrders.finish(order.id(),LimitOrder.Status.REJECTED,null,"Insufficient funds/inventory or accounting limit");
+                journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_REJECTED,rejected));
                 continue;
             }
-            limitOrders.finish(order.id(),LimitOrder.Status.FILLED,fill.seq(),null);
+            var matched=limitOrders.finish(order.id(),LimitOrder.Status.FILLED,fill.seq(),null);
+            journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_FILLED,matched));
         }
     }
     @Transactional
@@ -289,6 +298,7 @@ public class PortfolioService implements ApplicationRunner {
         limitOrders.clear();
         db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
         db.update("DELETE FROM quote");seed();
+        journal.append(JournalEvent.Draft.reset(account().seq(),System.currentTimeMillis()));
         events.publishEvent(new DemoReset());
     }
     /** One account lock for both audits. Never label a truncated ledger as reconciled. */

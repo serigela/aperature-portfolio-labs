@@ -53,3 +53,23 @@ Propose a Kafka topic design for OrderAccepted, TradeFilled and QuoteUpdated. Sp
 - Why is a 95% VaR value based on synthetic ticks not a real-world risk forecast?
 
 Aim to be able to explain and modify the code yourself before listing this project on your résumé. Be transparent about AI-assisted development.
+
+
+## Lab — atomic event capture and replay
+
+1. Pause simulated feed; submit a one-share market order, retry the exact same
+   request ID, then submit and cancel a conditional order.
+2. Open Event journal and compare the accepted event IDs to the trading ledger.
+   The successful market retry must not create a second journal row.
+3. Request `/api/events?afterId=0&limit=2`, then pass the returned
+   `nextAfterId` to the next request. Observe ascending IDs and a bounded page.
+4. Reset the demo and reuse an earlier order ID. The reset marker separates the
+   new ledger from history; global journal IDs are never intentionally reused.
+5. Read EventJournalIntegrationTest's rollback scenario. Explain why an
+   asynchronous publish after commit alone can lose an event and why publishing
+   before commit can expose an execution that is later rolled back.
+
+Next design exercise: implement a durable per-consumer checkpoint and an
+idempotent read model. Explain how a future Kafka publisher can retry without
+claiming exactly-once transport. Retention, backpressure, dead-letter policies
+and multi-account ownership must be designed before broadening use.

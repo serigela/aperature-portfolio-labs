@@ -40,3 +40,24 @@ Next: inspect CI, then prioritize authenticated account isolation, independent c
 - Local verification: Node tests and module syntax checks plus shell syntax and diff checks; Maven/JDK compiler unavailable in workspace, so Java and packaged verification rely on branch CI.
 
 Next: implement authenticated account ownership across schema, orders, positions, snapshots, risk and reset transactions.
+
+
+## 2026-12-29 — Transactional event journal milestone
+
+- Added non-destructive V5 schema, exact-cent typed envelopes and mandatory
+  transaction participation for financial event writes.
+- Captured market fills, conditional submission/cancellation/matching and demo
+  reset boundaries; retries do not create extra event rows.
+- Implemented ascending event replay and newest-first inspection with bounded
+  keyset pagination, local role protection, no-store HTTP responses and terminal
+  inspection with type filters.
+- Added H2, PostgreSQL, HTTP authorization, frontend and packaged smoke tests;
+  added an API contract and event-driven engineering lab.
+- Verification: all 40 Node tests and 32 JavaScript syntax checks passed locally;
+  shell syntax checks passed. Maven and javac are unavailable here, so Java, H2,
+  PostgreSQL and packaged checks require branch CI.
+  See actual workflow results, not this log, for their outcomes.
+
+Next: durable consumer checkpoint and idempotent projection; then account-scoped
+schema and authorization. The event journal is single-account, local only, and
+does not represent broker delivery or real trades.

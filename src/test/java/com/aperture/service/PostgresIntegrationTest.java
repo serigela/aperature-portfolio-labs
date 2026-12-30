@@ -25,10 +25,12 @@ class PostgresIntegrationTest {
     @Autowired OrderPreviewService previews;
     @Autowired ExecutionReportService executionReports;
     @Autowired BenchmarkService benchmark;
+    @Autowired EventJournal journal;
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
-        assertEquals(4, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
+        assertEquals(5, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
         var before=service.snapshot();
+        var prior=journal.recent(null,1,null).items().getFirst().eventId();
         var req=new PortfolioService.Order("postgres-retry","AAPL",Side.buy,1,null);
         try(var pool=Executors.newFixedThreadPool(2)){
             var gate=new CountDownLatch(1);
@@ -40,6 +42,10 @@ class PostgresIntegrationTest {
         assertEquals(before.seq()+1,service.snapshot().seq());
         assertTrue(service.reconcile().reconciled());
         assertEquals(1,service.ledger(null,50,"AAPL",Side.buy).items().stream().filter(t->t.id().equals("postgres-retry")).count());
+        var events=journal.replay(prior,20,null);
+        assertEquals(1,events.items().size());
+        assertEquals(com.aperture.domain.JournalEvent.Type.FILL_EXECUTED,events.items().getFirst().type());
+        assertEquals("postgres-retry",events.items().getFirst().requestId());
     }
     @Test void bootstrapReadsPostgresSnapshotWithoutMutatingLedger() {
         service.reset();
@@ -124,6 +130,10 @@ class PostgresIntegrationTest {
         assertEquals(com.aperture.domain.LimitOrder.Status.FILLED,fill.status());
         assertEquals(seq+1,fill.fillSeq().longValue());
         assertTrue(service.reconcile().reconciled());
+        var latest=journal.recent(null,1,null).items().getFirst();
+        assertEquals(com.aperture.domain.JournalEvent.Type.LIMIT_FILLED,latest.type());
+        assertEquals(fill.fillSeq(),latest.ledgerSeq());
         service.reset();assertTrue(service.limitPage(null,50,null).items().isEmpty());
+        assertEquals(com.aperture.domain.JournalEvent.Type.DEMO_RESET,journal.recent(null,1,null).items().getFirst().type());
     }
 }
