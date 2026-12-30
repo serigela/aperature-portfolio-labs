@@ -23,6 +23,15 @@ class EventJournalIntegrationTest {
     private int count(String type,String request){
         return db.queryForObject("SELECT COUNT(*) FROM financial_event WHERE event_type=? AND request_id=?",Integer.class,type,request);
     }
+    @Test void resetPreservesEventIdsAndDistinguishesReusedOrderIds(){
+        var request=new PortfolioService.Order("reused","AAPL",buy,1,null);
+        portfolio.execute(request);
+        portfolio.reset();
+        portfolio.execute(request);
+        assertEquals(java.util.List.of("FILL_EXECUTED","DEMO_RESET","FILL_EXECUTED"),
+            db.queryForList("SELECT event_type FROM financial_event ORDER BY event_id",String.class));
+        assertEquals(2,count("FILL_EXECUTED","reused"));
+    }
     @Test void matcherRecordsFillBeforeTerminalEventAndRejectedOrdersHaveNoFill(){
         var fill=new LimitOrder.Request("journal-match","AAPL",buy,1,1000000);
         var reject=new LimitOrder.Request("journal-no-cash","AAPL",buy,100000,1000000);

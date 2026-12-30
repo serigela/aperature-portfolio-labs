@@ -298,6 +298,7 @@ public class PortfolioService implements ApplicationRunner {
         limitOrders.clear();
         db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
         db.update("DELETE FROM quote");seed();
+        journal.append(JournalEvent.Draft.reset(account().seq(),System.currentTimeMillis()));
         events.publishEvent(new DemoReset());
     }
     /** One account lock for both audits. Never label a truncated ledger as reconciled. */
