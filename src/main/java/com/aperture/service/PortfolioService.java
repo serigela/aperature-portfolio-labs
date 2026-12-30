@@ -1,6 +1,7 @@
 package com.aperture.service;
 
 import com.aperture.domain.Instrument;
+import com.aperture.domain.JournalEvent;
 import com.aperture.domain.LimitOrder;
 import com.aperture.domain.LedgerReconciliation;
 import com.aperture.domain.ReconciliationCheck;
@@ -22,8 +23,9 @@ public class PortfolioService implements ApplicationRunner {
     private final JdbcTemplate db;
     private final LimitOrderBook limitOrders;
     private final ApplicationEventPublisher events;
-    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders,ApplicationEventPublisher events) {
-        this.db=db;this.limitOrders=limitOrders;this.events=events;
+    private final EventJournal journal;
+    public PortfolioService(JdbcTemplate db,LimitOrderBook limitOrders,ApplicationEventPublisher events,EventJournal journal) {
+        this.db=db;this.limitOrders=limitOrders;this.events=events;this.journal=journal;
     }
 
     public record DemoReset() {}
@@ -235,6 +237,7 @@ public class PortfolioService implements ApplicationRunner {
         else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
         db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),realized,seq);
         db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
+        journal.append(JournalEvent.Draft.fill(order.id,order.symbol,order.side,order.qty,price,seq,time));
         return new Transaction(order.id,order.symbol,order.qty,price,order.side,time,fill.realized(),fill.total(),"FILLED",seq);
     }
     @Transactional

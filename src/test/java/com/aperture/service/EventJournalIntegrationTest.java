@@ -1,0 +1,36 @@
+package com.aperture.service;
+
+import com.aperture.domain.JournalEvent;
+import com.aperture.domain.LimitOrder;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+import static com.aperture.domain.PortfolioMath.Side.buy;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(properties={
+ "spring.datasource.url=jdbc:h2:mem:eventjournal;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+ "aperture.feed-enabled=false","aperture.reconciliation.enabled=false"
+})
+class EventJournalIntegrationTest {
+    @Autowired PortfolioService portfolio;
+    @Autowired JdbcTemplate db;
+    @Autowired EventJournal journal;
+    @Autowired TransactionTemplate tx;
+    @BeforeEach void reset(){portfolio.reset();db.update("DELETE FROM financial_event");}
+    private int count(String type,String request){
+        return db.queryForObject("SELECT COUNT(*) FROM financial_event WHERE event_type=? AND request_id=?",Integer.class,type,request);
+    }
+    @Test void fillAndIdempotentRetryCreateOneEventWithActualPrice(){
+        var order=new PortfolioService.Order("journal-fill","AAPL",buy,2,null);
+        var fill=portfolio.execute(order);
+        assertEquals(fill,portfolio.execute(order));
+        assertEquals(1,count("FILL_EXECUTED",order.id()));
+        assertEquals(fill.price(),db.queryForObject("SELECT price_cents FROM financial_event WHERE request_id=?",Long.class,order.id()).longValue());
+        assertEquals(fill.seq(),db.queryForObject("SELECT ledger_seq FROM financial_event WHERE request_id=?",Long.class,order.id()).longValue());
+        assertThrows(IllegalArgumentException.class,()->portfolio.execute(new PortfolioService.Order("journal-reject","AAPL",buy,100000,null)));
+        assertEquals(0,count("FILL_EXECUTED","journal-reject"));
+    }
+}
