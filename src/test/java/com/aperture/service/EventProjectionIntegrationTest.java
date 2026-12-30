@@ -1,0 +1,34 @@
+package com.aperture.service;
+import com.aperture.domain.LimitOrder;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+import static com.aperture.domain.PortfolioMath.Side.buy;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:eventprojection;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+ "aperture.feed-enabled=false","aperture.reconciliation-enabled=false"})
+class EventProjectionIntegrationTest {
+    @Autowired PortfolioService portfolio;
+    @Autowired EventProjectionService consumer;
+    @Autowired JdbcTemplate db;
+    @Autowired TransactionTemplate tx;
+    @BeforeEach void reset(){
+        portfolio.reset();db.update("DELETE FROM financial_event");
+        db.update("DELETE FROM event_projection");db.update("INSERT INTO event_projection(id) VALUES (1)");
+    }
+    @Test void boundedReplayAdvancesAtomicallyAndRetriesDoNotDuplicate(){
+        var fill=portfolio.execute(new PortfolioService.Order("p-fill","AAPL",buy,2,null));
+        portfolio.placeLimit(new LimitOrder.Request("p-limit","AAPL",buy,1,1));
+        var p=consumer.advance(1);
+        assertEquals(1,p.processedInBatch());assertTrue(p.hasMore());
+        assertEquals(fill.total(),p.totals().buyNotionalCents());
+        var next=consumer.advance(1);
+        assertEquals(1,next.totals().submitted());assertFalse(next.hasMore());
+        var retry=consumer.advance(200);
+        assertEquals(0,retry.processedInBatch());assertEquals(next.totals(),retry.totals());
+        assertThrows(IllegalArgumentException.class,()->consumer.advance(201));
+    }
+}
