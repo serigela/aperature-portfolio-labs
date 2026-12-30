@@ -27,6 +27,16 @@ class PostgresIntegrationTest {
     @Autowired BenchmarkService benchmark;
     @Autowired EventJournal journal;
     @Autowired EventProjectionService consumer;
+    @Test void postgresOwnershipBackfillAndResetRemainScoped(){
+        service.reset();
+        service.execute(new PortfolioService.Order("pg-scope","AAPL",Side.buy,1,null));
+        for(String table : new String[]{"portfolio_position","trade_fill","equity_snapshot","benchmark_tick","limit_order","financial_event","event_projection"}){
+            assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM "+table+" WHERE account_id<>1",Integer.class),table);
+        }
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            ()->db.update("UPDATE event_projection SET account_id=2 WHERE id=1"));
+        assertTrue(service.reconcile().reconciled());
+    }
     @Test void postgresProjectionCatchesUpAndPreservesLifetimeTotalsAcrossReset(){
         service.reset();
         while(consumer.advance(200).hasMore()){}
@@ -43,7 +53,7 @@ class PostgresIntegrationTest {
     }
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
-        assertEquals(6, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
+        assertEquals(7, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
         var before=service.snapshot();
         var prior=journal.recent(null,1,null).items().getFirst().eventId();
         var req=new PortfolioService.Order("postgres-retry","AAPL",Side.buy,1,null);

@@ -35,7 +35,7 @@ public class EventJournal {
     public ReplayPage replay(long afterId,int limit,JournalEvent.Type type){
         validateLimit(limit);
         if(afterId<0)throw new IllegalArgumentException("Event cursor cannot be negative");
-        var sql=new StringBuilder("SELECT * FROM financial_event WHERE event_id>?");
+        var sql=new StringBuilder("SELECT * FROM financial_event WHERE account_id=1 AND event_id>?");
         var args=new ArrayList<Object>();args.add(afterId);
         if(type!=null){sql.append(" AND event_type=?");args.add(type.name());}
         sql.append(" ORDER BY event_id LIMIT ?");args.add(limit+1);
@@ -49,7 +49,7 @@ public class EventJournal {
     public RecentPage recent(Long beforeId,int limit,JournalEvent.Type type){
         validateLimit(limit);
         if(beforeId!=null&&beforeId<1)throw new IllegalArgumentException("Event cursor must be positive");
-        var sql=new StringBuilder("SELECT * FROM financial_event WHERE 1=1");
+        var sql=new StringBuilder("SELECT * FROM financial_event WHERE account_id=1");
         var args=new ArrayList<Object>();
         if(beforeId!=null){sql.append(" AND event_id<?");args.add(beforeId);}
         if(type!=null){sql.append(" AND event_type=?");args.add(type.name());}
@@ -62,8 +62,8 @@ public class EventJournal {
     @Transactional(propagation=Propagation.MANDATORY)
     public void append(JournalEvent.Draft event){
         int rows=db.update("""
-            INSERT INTO financial_event(event_type,request_id,symbol,side,quantity,price_cents,
-              ledger_seq,order_seq,reason,occurred_at) VALUES (?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO financial_event(account_id,event_type,request_id,symbol,side,quantity,price_cents,
+              ledger_seq,order_seq,reason,occurred_at) VALUES (1,?,?,?,?,?,?,?,?,?,?)
             """,event.type().name(),event.requestId(),event.symbol(),event.side()==null?null:event.side().name(),
             event.quantity(),event.priceCents(),event.ledgerSeq(),event.orderSeq(),event.reason(),event.occurredAt());
         if(rows!=1)throw new IllegalStateException("Financial event was not persisted");

@@ -50,24 +50,24 @@ public class PortfolioService implements ApplicationRunner {
 
     @Override @Transactional
     public void run(ApplicationArguments args) {
-        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account", Integer.class)) == 0) seed();
+        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account WHERE id=1", Integer.class)) == 0) seed();
     }
     private void seed() {
-        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account", Integer.class)) == 0)
-            db.update("INSERT INTO account VALUES (1,?,0,0,0,TRUE,1.0)", PortfolioMath.STARTING_CASH);
+        if (Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM account WHERE id=1", Integer.class)) == 0)
+            db.update("INSERT INTO account(id,cash,realized,seq,tick,running,volatility) VALUES (1,?,0,0,0,TRUE,1.0)", PortfolioMath.STARTING_CASH);
         else db.update("UPDATE account SET cash=?,realized=0,seq=0,tick=0,running=TRUE,volatility=1.0 WHERE id=1",PortfolioMath.STARTING_CASH);
         for (Instrument a:Instrument.UNIVERSE)
-            db.update("INSERT INTO quote VALUES (?,?,?)",a.symbol(),a.initialPrice(),Math.round(a.initialPrice()*.99));
+            db.update("INSERT INTO quote(symbol,price,reference_price) VALUES (?,?,?)",a.symbol(),a.initialPrice(),Math.round(a.initialPrice()*.99));
         long[][] seeds={{60,17800},{40,39900},{110,11900},{40,21800},{25,54800},{25,23500}};
         long cash=PortfolioMath.STARTING_CASH, time=System.currentTimeMillis()-7*86400000L;
         for (int i=0;i<seeds.length;i++) {
             String symbol=Instrument.UNIVERSE.get(i).symbol();long qty=seeds[i][0],price=seeds[i][1],total=qty*price;
-            db.update("INSERT INTO portfolio_position VALUES (?,?,?)",symbol,qty,total);
-            db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)","seed-"+symbol,i+1,symbol,"buy",qty,price,total,0,time);
+            db.update("INSERT INTO portfolio_position(account_id,symbol,qty,cost) VALUES (1,?,?,?)",symbol,qty,total);
+            db.update("INSERT INTO trade_fill(account_id,request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (1,?,?,?,?,?,?,?,?,?)","seed-"+symbol,i+1,symbol,"buy",qty,price,total,0,time);
             cash-=total;
         }
         db.update("UPDATE account SET cash=?,seq=? WHERE id=1",cash,seeds.length);
-        db.update("INSERT INTO equity_snapshot VALUES (0,?,?,0.0)",System.currentTimeMillis(), equity(cash));
+        db.update("INSERT INTO equity_snapshot(account_id,tick,observed_at,equity,tick_return) VALUES (1,0,?,?,0.0)",System.currentTimeMillis(), equity(cash));
     }
     private Account account() {
         // Every reader/writer uses one database mutex. A snapshot cannot observe half an execution.
@@ -82,7 +82,7 @@ public class PortfolioService implements ApplicationRunner {
     }
     private Map<String,Position> positions() {
         Map<String,Position> result = new LinkedHashMap<>();
-        db.query("SELECT symbol,qty,cost FROM portfolio_position ORDER BY symbol",rs->{result.put(rs.getString(1),new Position(rs.getLong(2),rs.getLong(3)));});
+        db.query("SELECT symbol,qty,cost FROM portfolio_position WHERE account_id=1 ORDER BY symbol",rs->{result.put(rs.getString(1),new Position(rs.getLong(2),rs.getLong(3)));});
         return result;
     }
     private Transaction mapTrade(java.sql.ResultSet rs,int i) throws java.sql.SQLException {
@@ -90,7 +90,7 @@ public class PortfolioService implements ApplicationRunner {
                 Side.valueOf(rs.getString("side")),rs.getLong("executed_at"),rs.getLong("realized"),rs.getLong("total"),"FILLED",rs.getLong("seq"));
     }
     private long equity(long cash) {
-        Long invested=db.queryForObject("SELECT COALESCE(SUM(p.qty*q.price),0) FROM portfolio_position p JOIN quote q ON q.symbol=p.symbol",Long.class);
+        Long invested=db.queryForObject("SELECT COALESCE(SUM(p.qty*q.price),0) FROM portfolio_position p JOIN quote q ON q.symbol=p.symbol WHERE p.account_id=1",Long.class);
         return Math.addExact(cash,Objects.requireNonNull(invested));
     }
     @Transactional
@@ -98,10 +98,10 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public State snapshot(boolean includeTransactions) {
         Account a=account();
-        List<Snapshot> history=db.query("SELECT observed_at,equity FROM equity_snapshot ORDER BY tick",(rs,i)->new Snapshot(rs.getLong(1),rs.getLong(2)));
-        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
+        List<Snapshot> history=db.query("SELECT observed_at,equity FROM equity_snapshot WHERE account_id=1 ORDER BY tick",(rs,i)->new Snapshot(rs.getLong(1),rs.getLong(2)));
+        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE account_id=1 AND tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new State(a.cash,a.realized,a.seq,a.tick,a.running,a.volatility,positions(),quotes("price"),quotes("reference_price"),
-                includeTransactions?db.query("SELECT * FROM trade_fill ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
+                includeTransactions?db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq DESC",this::mapTrade):List.of(),history,returns);
     }
     /** Capture the allocation input under the same account mutex as trading. */
     @Transactional
@@ -113,7 +113,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public BenchmarkSample benchmarkSample(){
         Account a=account();
-        var pairs=db.query("SELECT e.tick,e.tick_return,b.benchmark_return FROM equity_snapshot e JOIN benchmark_tick b ON e.tick=b.tick ORDER BY e.tick",
+        var pairs=db.query("SELECT e.tick,e.tick_return,b.benchmark_return FROM equity_snapshot e JOIN benchmark_tick b ON e.tick=b.tick AND e.account_id=b.account_id WHERE e.account_id=1 ORDER BY e.tick",
             (rs,i)->new com.aperture.domain.BenchmarkAnalytics.Pair(rs.getLong(1),rs.getDouble(2),rs.getDouble(3)));
         return new BenchmarkSample(a.tick(),a.seq(),List.copyOf(pairs));
     }
@@ -121,7 +121,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public RiskSample riskSample() {
         Account a=account();
-        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
+        List<Double> returns=db.query("SELECT tick_return FROM equity_snapshot WHERE account_id=1 AND tick>0 ORDER BY tick",(rs,i)->rs.getDouble(1));
         return new RiskSample(a.tick(),equity(a.cash()),List.copyOf(returns));
     }
     /** Capture one consistent, bounded ledger and current marks before replay. */
@@ -130,14 +130,14 @@ public class PortfolioService implements ApplicationRunner {
         Account a=account();
         int max=com.aperture.domain.LotAccounting.MAX_FILLS;
         if(a.seq()>max)throw new IllegalArgumentException("Accounting comparison supports up to 25000 fills");
-        List<Transaction> executions=db.query("SELECT * FROM trade_fill ORDER BY seq LIMIT ?",this::mapTrade,max+1);
+        List<Transaction> executions=db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq LIMIT ?",this::mapTrade,max+1);
         return new AccountingSample(a,Map.copyOf(positions()),Map.copyOf(quotes("price")),List.copyOf(executions));
     }
     /** Filter at the database and capture marks/ledger under a single account lock. */
     @Transactional
     public ExecutionSample executionSample(com.aperture.domain.ExecutionFilter filter) {
         Account a=account();
-        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE 1=1");
+        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE account_id=1");
         List<Object> args=new ArrayList<>();
         if(filter.fromSeq()!=null){sql.append(" AND seq>=?");args.add(filter.fromSeq());}
         if(filter.toSeq()!=null){sql.append(" AND seq<=?");args.add(filter.toSeq());}
@@ -156,7 +156,7 @@ public class PortfolioService implements ApplicationRunner {
             throw new IllegalArgumentException("Limit must be 1–200 and cursor positive");
         if(symbol!=null && Instrument.UNIVERSE.stream().noneMatch(i->i.symbol().equals(symbol)))
             throw new IllegalArgumentException("Unknown instrument");
-        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE 1=1");
+        var sql=new StringBuilder("SELECT * FROM trade_fill WHERE account_id=1");
         List<Object> args=new ArrayList<>();
         if(beforeSeq!=null){sql.append(" AND seq<?");args.add(beforeSeq);}
         if(symbol!=null){sql.append(" AND symbol=?");args.add(symbol);}
@@ -174,7 +174,7 @@ public class PortfolioService implements ApplicationRunner {
     }
     private com.aperture.domain.LimitOrderAudit.Result auditLimitsLocked(){
         var orders=limitOrders.all();
-        var fills=db.query("SELECT f.* FROM trade_fill f JOIN limit_order l ON f.request_id=l.request_id ORDER BY f.seq",this::mapTrade)
+        var fills=db.query("SELECT f.* FROM trade_fill f JOIN limit_order l ON f.request_id=l.request_id AND f.account_id=l.account_id WHERE f.account_id=1 ORDER BY f.seq",this::mapTrade)
             .stream().map(t->new com.aperture.domain.LimitOrderAudit.Fill(t.id(),t.seq(),t.symbol(),t.side(),t.qty(),t.price())).toList();
         return com.aperture.domain.LimitOrderAudit.reconcile(orders,fills);
     }
@@ -186,7 +186,7 @@ public class PortfolioService implements ApplicationRunner {
             if(!prior.get().matches(request))throw new OrderConflict("Order ID already used for a different limit order");
             return prior.get();
         }
-        if(!db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,request.id()).isEmpty())
+        if(!db.query("SELECT * FROM trade_fill WHERE account_id=1 AND request_id=?",this::mapTrade,request.id()).isEmpty())
             throw new OrderConflict("Order ID already used for an execution");
         if(limitOrders.openCount()>=LimitOrder.MAX_OPEN||limitOrders.count()>=LimitOrder.MAX_RETAINED)
             throw new IllegalArgumentException("Limit order capacity reached");
@@ -218,7 +218,7 @@ public class PortfolioService implements ApplicationRunner {
             throw new IllegalArgumentException("Invalid order request");
         Account a=account();
         if(limitOrders.find(order.id).isPresent())throw new OrderConflict("Order ID belongs to a limit order");
-        var existing=db.query("SELECT * FROM trade_fill WHERE request_id=?",this::mapTrade,order.id);
+        var existing=db.query("SELECT * FROM trade_fill WHERE account_id=1 AND request_id=?",this::mapTrade,order.id);
         if(!existing.isEmpty()){
             Transaction t=existing.getFirst();
             if(!t.symbol.equals(order.symbol)||t.qty!=order.qty||t.side!=order.side)
@@ -236,11 +236,11 @@ public class PortfolioService implements ApplicationRunner {
         PortfolioMath.Fill fill=PortfolioMath.execute(a.cash,old,order.side,order.qty,price);
         long seq=Math.addExact(a.seq,1), time=System.currentTimeMillis();
         long realized=Math.addExact(a.realized,fill.realized());
-        if(fill.position().qty()==0) db.update("DELETE FROM portfolio_position WHERE symbol=?",order.symbol);
-        else if(old.qty()==0) db.update("INSERT INTO portfolio_position VALUES (?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
-        else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
+        if(fill.position().qty()==0) db.update("DELETE FROM portfolio_position WHERE account_id=1 AND symbol=?",order.symbol);
+        else if(old.qty()==0) db.update("INSERT INTO portfolio_position(account_id,symbol,qty,cost) VALUES (1,?,?,?)",order.symbol,fill.position().qty(),fill.position().cost());
+        else db.update("UPDATE portfolio_position SET qty=?,cost=? WHERE account_id=1 AND symbol=?",fill.position().qty(),fill.position().cost(),order.symbol);
         db.update("UPDATE account SET cash=?,realized=?,seq=? WHERE id=1",fill.cash(),realized,seq);
-        db.update("INSERT INTO trade_fill VALUES (?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
+        db.update("INSERT INTO trade_fill(account_id,request_id,seq,symbol,side,qty,price,total,realized,executed_at) VALUES (1,?,?,?,?,?,?,?,?,?)",order.id,seq,order.symbol,order.side.name(),order.qty,price,fill.total(),fill.realized(),time);
         journal.append(JournalEvent.Draft.fill(order.id,order.symbol,order.side,order.qty,price,seq,time));
         return new Transaction(order.id,order.symbol,order.qty,price,order.side,time,fill.realized(),fill.total(),"FILLED",seq);
     }
@@ -261,10 +261,10 @@ public class PortfolioService implements ApplicationRunner {
         }
         long current=equity(a.cash),tick=a.tick+1;
         db.update("UPDATE account SET tick=? WHERE id=1",tick);
-        db.update("INSERT INTO equity_snapshot VALUES (?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
-        db.update("INSERT INTO benchmark_tick (tick,benchmark_return) VALUES (?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
-        db.update("DELETE FROM benchmark_tick WHERE tick<?",Math.max(0,tick-299));
-        db.update("DELETE FROM equity_snapshot WHERE tick<?",Math.max(0,tick-299));
+        db.update("INSERT INTO equity_snapshot(account_id,tick,observed_at,equity,tick_return) VALUES (1,?,?,?,?)",tick,System.currentTimeMillis(),current,(current-prior)/(double)prior);
+        db.update("INSERT INTO benchmark_tick (account_id,tick,benchmark_return) VALUES (1,?,?)",tick,(benchmarkAfter-benchmarkBefore)/(double)benchmarkBefore);
+        db.update("DELETE FROM benchmark_tick WHERE account_id=1 AND tick<?",Math.max(0,tick-299));
+        db.update("DELETE FROM equity_snapshot WHERE account_id=1 AND tick<?",Math.max(0,tick-299));
         matchLimits();
     }
     /** FIFO submission order, evaluated at each active simulated tick. No funds are reserved. */
@@ -296,7 +296,7 @@ public class PortfolioService implements ApplicationRunner {
     public void reset(){
         account();
         limitOrders.clear();
-        db.update("DELETE FROM benchmark_tick");db.update("DELETE FROM equity_snapshot");db.update("DELETE FROM trade_fill");db.update("DELETE FROM portfolio_position");
+        db.update("DELETE FROM benchmark_tick WHERE account_id=1");db.update("DELETE FROM equity_snapshot WHERE account_id=1");db.update("DELETE FROM trade_fill WHERE account_id=1");db.update("DELETE FROM portfolio_position WHERE account_id=1");
         db.update("DELETE FROM quote");seed();
         journal.append(JournalEvent.Draft.reset(account().seq(),System.currentTimeMillis()));
         events.publishEvent(new DemoReset());
@@ -307,7 +307,7 @@ public class PortfolioService implements ApplicationRunner {
         Account a=account();
         if(a.seq()>ReconciliationCheck.MAX_FILLS||limitOrders.count()>LimitOrder.MAX_RETAINED)
             return ReconciliationCheck.capacity(a.tick(),a.seq());
-        var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq LIMIT ?",this::mapTrade,ReconciliationCheck.MAX_FILLS+1);
+        var ledger=db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq LIMIT ?",this::mapTrade,ReconciliationCheck.MAX_FILLS+1);
         if(ledger.size()>ReconciliationCheck.MAX_FILLS)
             return ReconciliationCheck.capacity(a.tick(),a.seq());
         var accountAudit=reconcileLocked(a,ledger);
@@ -318,7 +318,7 @@ public class PortfolioService implements ApplicationRunner {
     @Transactional
     public Audit reconcile(){
         Account a=account();
-        var ledger=db.query("SELECT * FROM trade_fill ORDER BY seq",this::mapTrade);
+        var ledger=db.query("SELECT * FROM trade_fill WHERE account_id=1 ORDER BY seq",this::mapTrade);
         return reconcileLocked(a,ledger);
     }
     private Audit reconcileLocked(Account a,List<Transaction> ledger){
