@@ -185,3 +185,34 @@ LIMIT_FILLED is an order lifecycle event and does not count a second fill.
 Reset markers do not clear historical totals; pre-V5 fills and initial seed
 positions are excluded. The checkpoint is committed with the read model in
 one transaction. No external delivery or Kafka broker is configured.
+
+### Finite event replay and worker inspection
+
+- `GET /api/events?afterId=0&throughId=42&limit=50` optionally bounds the
+  ascending replay by an **inclusive** journal high-water ID. Capture a high
+  water from `GET /api/events/projection` before a finite replay; reuse that
+  value across pages. New events above that boundary are excluded. An inverted
+  range returns 400. Omit `throughId` for live replay.
+- Projection status additionally reports `oldestPendingEventId` and
+  `oldestPendingOccurredAt` (Unix milliseconds); both are null when caught up.
+  `pendingCount` counts rows, never the difference between identity values.
+- `GET /api/events/projection/inspection` returns `status`, `audit`, and
+  `worker`. The status and audit reference one locked checkpoint; worker
+  telemetry is a separate in-memory observation, not a transactional verdict.
+- `GET /api/events/projection/worker` returns the configured enabled flag,
+  interval and batch size, plus the last observation (DISABLED, NOT_RUN, IDLE,
+  PROCESSED or ERROR). Before a run, completion and batch fields are null.
+  An ERROR has no claimed processed count. No new HTTP mutation is exposed.
+  Both identities may read these endpoints in local-auth mode.
+
+### Recover a market execution
+
+`GET /api/orders/execution?requestId=example-001` returns the existing fill in
+the current account's paper ledger (same JSON as a successful market order).
+It requires a valid 1–80 character request ID of ASCII letters, digits,
+underscores or hyphens. Invalid IDs return 400; an absent fill returns 404.
+The lookup never creates a trade. In local-auth mode the same owner and
+observer read rights apply. A demo reset removes old fills: the durable journal
+retains history but request IDs can recur after resets. A missing fill is not
+a cancellation or proof that an interrupted client request cannot still arrive;
+do not generate a new ID automatically or blindly resubmit.
