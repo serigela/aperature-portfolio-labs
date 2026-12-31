@@ -37,6 +37,10 @@ class PostgresIntegrationTest {
             ()->db.update("UPDATE event_projection SET account_id=2 WHERE id=1"));
         assertTrue(service.reconcile().reconciled());
     }
+    @Test void postgresRejectsInvalidJournalLifecycle(){
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            ()->db.update("INSERT INTO financial_event(event_type,occurred_at) VALUES ('DEMO_RESET',1)"));
+    }
     @Test void postgresProjectionCatchesUpAndPreservesLifetimeTotalsAcrossReset(){
         service.reset();
         while(consumer.advance(200).hasMore()){}
@@ -53,7 +57,7 @@ class PostgresIntegrationTest {
     }
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
-        assertEquals(7, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
+        assertEquals(8, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
         var before=service.snapshot();
         var prior=journal.recent(null,1,null).items().getFirst().eventId();
         var req=new PortfolioService.Order("postgres-retry","AAPL",Side.buy,1,null);

@@ -23,6 +23,16 @@ class EventJournalIntegrationTest {
     private int count(String type,String request){
         return db.queryForObject("SELECT COUNT(*) FROM financial_event WHERE event_type=? AND request_id=?",Integer.class,type,request);
     }
+    @Test void databaseRejectsMissingSequenceAndOversizedQuantity(){
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            ()->db.update("INSERT INTO financial_event(event_type,occurred_at) VALUES ('DEMO_RESET',1)"));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            ()->db.update("""
+                INSERT INTO financial_event(event_type,request_id,symbol,side,quantity,price_cents,ledger_seq,occurred_at)
+                VALUES ('FILL_EXECUTED','invalid','AAPL','buy',100001,10,1,1)
+                """));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM financial_event",Integer.class));
+    }
     @Test void journalAndFinancialRowsRollBackTogether(){
         var before=portfolio.snapshot(false);
         assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status->{
