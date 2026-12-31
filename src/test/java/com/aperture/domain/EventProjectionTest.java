@@ -5,7 +5,9 @@ import static com.aperture.domain.JournalEvent.Type.*;
 import static com.aperture.domain.PortfolioMath.Side.*;
 class EventProjectionTest {
     private JournalEvent event(long id, JournalEvent.Type type, PortfolioMath.Side side,Long qty,Long price){
-        return new JournalEvent(id,type,"r","AAPL",side,qty,price,1L,null,null,1);
+        return type==DEMO_RESET
+            ?new JournalEvent(id,type,null,null,null,null,null,6L,null,null,1)
+            :new JournalEvent(id,type,"r","AAPL",side,qty,price,1L,type==LIMIT_FILLED?1L:null,null,1);
     }
     @Test void countsOnlyActualFillsAndRetainsLifetimeTotalsAcrossReset(){
         var p=EventProjection.empty().apply(event(1,FILL_EXECUTED,buy,2L,101L))
