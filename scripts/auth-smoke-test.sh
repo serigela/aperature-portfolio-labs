@@ -39,4 +39,4 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/orders/execution?requ
 curl -fsS -u "observer:$APERTURE_OBSERVER_PASSWORD" "$base/api/orders/execution?requestId=auth-smoke" |
   python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="FILLED"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' -u "observer:$APERTURE_OBSERVER_PASSWORD" -b "$temp/observer.cookies" -H "X-CSRF-TOKEN: $observer_token" -X POST "$base/api/events/projection/advance")" = 403
-echo 'Packaged authenticated owner/observer smoke checks passed' 
+echo 'Packaged authenticated owner/observer smoke checks passed'

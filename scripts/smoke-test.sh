@@ -54,3 +54,5 @@ curl -fsS -X POST "$base/api/events/projection/advance?limit=200" > /dev/null
 curl -fsS -X POST "$base/api/events/projection/advance?limit=200" | python3 -c 'import json,sys; assert json.load(sys.stdin)["processedInBatch"]==0'
 echo 'Packaged application smoke checks passed'
 bash scripts/auth-smoke-test.sh
+
+bash scripts/projection-worker-smoke-test.sh
