@@ -1,5 +1,6 @@
 package com.aperture.web;
 import com.aperture.service.EventProjectionService;
+import com.aperture.service.EventProjectionWorker;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -10,12 +11,22 @@ import java.util.Map;
 @RequestMapping("/api/events/projection")
 public class EventProjectionController {
     private final EventProjectionService consumer;
-    public EventProjectionController(EventProjectionService consumer){this.consumer=consumer;}
+    private final EventProjectionWorker worker;
+    public EventProjectionController(EventProjectionService consumer,EventProjectionWorker worker){
+        this.consumer=consumer;this.worker=worker;
+    }
     @GetMapping public ResponseEntity<EventProjectionService.Status> status(){
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(consumer.status());
     }
-    @GetMapping("/inspection") public ResponseEntity<EventProjectionService.Inspection> inspection(){
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(consumer.inspect());
+    public record InspectionResponse(EventProjectionService.Status status,EventProjectionService.Audit audit,
+        EventProjectionWorker.View worker){}
+    @GetMapping("/inspection") public ResponseEntity<InspectionResponse> inspection(){
+        var snapshot=consumer.inspect();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .body(new InspectionResponse(snapshot.status(),snapshot.audit(),worker.view()));
+    }
+    @GetMapping("/worker") public ResponseEntity<EventProjectionWorker.View> worker(){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(worker.view());
     }
     @GetMapping("/audit") public ResponseEntity<EventProjectionService.Audit> audit(){
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(consumer.audit());
