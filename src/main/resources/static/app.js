@@ -1,3 +1,4 @@
+import {executionLookupPath,verifiedExecution} from './execution-lookup.js';
 import {projectionHtml} from './event-projection.js';
 import {eventPath,eventTypeOptions,eventRows} from './event-journal.js';
 import {operationsHtml} from './operations-view.js';
@@ -32,7 +33,7 @@ function syncAccessControls(){
  for(const control of $$('#newTrade,#pause,#reset,#vol,[data-trade]'))control.disabled=!allowed;
 }
 function invalidateSession(error){
- session=null;state=null;revision++;snapshotStream.stop();
+ session=null;state=null;revision++;snapshotStream.stop();clearAttempt();
  consumerGeneration++;consumerState=null;consumerAudit=null;consumerWorker=null;consumerPending=false;consumerError="";
  journalGeneration++;journalRows=[];journalCursor=null;journalPending=false;journalError="";
  if($('#tradeDialog').open)$('#tradeDialog').close();
@@ -58,6 +59,7 @@ let journalRows=[],journalCursor=null,journalPending=false,journalError="",journ
 let operationsResult=null,operationsPending=false,operationsError='',operationsGeneration=0;
 let state=null,page='overview',running=false,side='buy',range=100,filter='all',query='',stress=10;
 let busy=false,polling=false,orderId=null,displayedPrice=null,revision=0;
+let lastAttempt=null;
 let limitAuditResult=null,limitAuditPending=false,limitAuditError='',limitAuditGeneration=0;
 let limitDraft={symbol:'AAPL',side:'buy',quantity:'1',price:''},limitId=null,limitRows=[],limitCursor=null,limitFilter='all',limitLoading=false,limitPlacing=false,limitError='',limitGeneration=0;
 let orderReview=null,reviewPending=false,reviewError='',reviewGeneration=0;
@@ -389,21 +391,44 @@ async function reviewOrder(){
  catch(e){if(generation===reviewGeneration)reviewError=e.message;}
  finally{if(generation===reviewGeneration){reviewPending=false;if($('#tradeDialog').open)orderSummary();}}
 }
-function setSide(s){if(side!==s){orderId=crypto.randomUUID();clearReview();}side=s;$$('[data-side]').forEach(b=>b.classList.toggle('selected',b.dataset.side===s));$('#submitTrade').textContent='Execute simulated '+s;$('#orderError').textContent='';orderSummary()}
-function openTrade(symbol='AAPL'){if(!canMutate()){toast('Owner access required');return}if(!state){toast('Waiting for backend');return;}orderId=crypto.randomUUID();clearReview();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
+function setSide(s){if(busy)return;if(side!==s){clearAttempt();orderId=crypto.randomUUID();clearReview();}side=s;$$('[data-side]').forEach(b=>b.classList.toggle('selected',b.dataset.side===s));$('#submitTrade').textContent='Execute simulated '+s;$('#orderError').textContent='';orderSummary()}
+function openTrade(symbol='AAPL'){if(busy)return;if(!canMutate()){toast('Owner access required');return}if(!state){toast('Waiting for backend');return;}clearAttempt();orderId=crypto.randomUUID();clearReview();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
 $('#newTrade').onclick=()=>openTrade();$('#closeTrade').onclick=()=>$('#tradeDialog').close();
-function editDraft(){orderId=crypto.randomUUID();clearReview();$('#orderError').textContent='';orderSummary()}
+function clearAttempt(){lastAttempt=null;$('#lookupTrade').hidden=true;}
+function editDraft(){if(busy)return;clearAttempt();orderId=crypto.randomUUID();clearReview();$('#orderError').textContent='';orderSummary()}
 $('#symbol').onchange=editDraft;$('#qty').oninput=editDraft;
 $('#previewTrade').onclick=reviewOrder;
 $('#maxTrade').onclick=()=>{if(!state||busy)return;const d=orderDraft(),max=estimatedMaximum({cash:state.cash,held:state.positions[d.symbol]?.qty||0,price:state.quotes[d.symbol],side});if(max>0){$('#qty').value=max;editDraft();}};
 $('#tradeDialog').addEventListener('close',clearReview);
-$('#tradeForm').onsubmit=async e=>{e.preventDefault();if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();$('#submitTrade').disabled=true;$('#orderError').textContent='';
- try{let symbol=$('#symbol').value,qty=Number($('#qty').value);const fill=await api('/orders',{method:'POST',body:JSON.stringify({symbol,qty,side,id:orderId,expectedPrice:displayedPrice})});const confirmation=fill.side.toUpperCase()+' '+fill.qty+' '+fill.symbol+' filled at '+money(fill.price);
- $('#tradeDialog').close();toast(confirmation);
+$('#tradeDialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+function lockTicket(locked){
+ for(const node of $$('#symbol,#qty,#closeTrade,#submitTrade,#lookupTrade,[data-side]'))node.disabled=locked;
+}
+$('#lookupTrade').onclick=async()=>{
+ if(busy||!lastAttempt||!session)return;
+ const attempt=lastAttempt;
+ busy=true;lockTicket(true);
+ try{
+  const fill=verifiedExecution(await api(executionLookupPath(attempt.id)),attempt);
+  if(lastAttempt!==attempt||!session)return;
+  clearAttempt();$('#tradeDialog').close();
+  toast('Confirmed existing '+fill.side+' '+fill.qty+' '+fill.symbol+' at '+money(fill.price));
+  try{apply(await api(compactPortfolio));render();}catch{}
+ }catch(error){
+  if(lastAttempt===attempt&&session)$('#orderError').textContent=error.status===404
+    ?'No execution found in the current ledger. This does not cancel an in-flight request. Request ID: '+attempt.id
+    :error.message+' · Request ID: '+attempt.id;
+ }finally{busy=false;lockTicket(false);if($('#tradeDialog').open)orderSummary();}
+};
+$('#tradeForm').onsubmit=async e=>{e.preventDefault();if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();lockTicket(true);$('#orderError').textContent='';
+ const attempt={symbol:$('#symbol').value,qty:Number($('#qty').value),side,id:orderId,expectedPrice:displayedPrice};
+ lastAttempt=attempt;
+ try{const fill=verifiedExecution(await api('/orders',{method:'POST',body:JSON.stringify(attempt)}),attempt);const confirmation=fill.side.toUpperCase()+' '+fill.qty+' '+fill.symbol+' filled at '+money(fill.price);
+ clearAttempt();$('#tradeDialog').close();toast(confirmation);
  try{apply(await api(compactPortfolio));render();if(page==='transactions')loadLedger(true);}
  catch{toast(confirmation+' · portfolio refresh pending');}}
- catch(e){$('#orderError').textContent=e.message+' — retry the same unchanged ticket if the response was lost.';clearReview();try{apply(await api(compactPortfolio));orderSummary()}catch{}}
- finally{busy=false;$('#submitTrade').disabled=false;if($('#tradeDialog').open)orderSummary();if(session)snapshotStream.start()}};
+ catch(e){if(!session)return;$('#orderError').textContent=e.message+' · Request ID: '+attempt.id+' — check execution before submitting a new ticket.';$('#lookupTrade').hidden=false;clearReview();try{apply(await api(compactPortfolio));orderSummary()}catch{}}
+ finally{busy=false;lockTicket(false);if($('#tradeDialog').open)orderSummary();if(session)snapshotStream.start()}};
 $('#pause').onclick=()=>{if(state&&canMutate())command('/feed?includeTransactions=false',{method:'PUT',body:JSON.stringify({running:!running})})};
 $('#reset').onclick=()=>{if(state&&canMutate()&&confirm('Reset all demo orders and holdings?'))command('/reset?includeTransactions=false',{method:'POST',headers:{'X-Confirm-Reset':'RESET-DEMO'}})};
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-session-retry')){initializeSession();return}if(b.dataset.page)go(b.dataset.page);if(b.dataset.go)go(b.dataset.go);if(b.dataset.trade)openTrade(b.dataset.trade);if(b.dataset.side)setSide(b.dataset.side);if(b.dataset.range){range=Number(b.dataset.range);render()}if(b.hasAttribute('data-audit')){b.disabled=true;try{const a=await api('/audit');const node=$('#auditResult');if(node)node.innerHTML='<div class="panel bodypad section"><h2 class="'+(a.reconciled?'pos':'neg')+'">'+(a.reconciled?'Ledger reconciled':'Reconciliation discrepancies')+'</h2><p>'+a.fillCount+' fills replayed · Ledger cash '+money(a.ledgerCash)+' · Stored cash '+money(a.storedCash)+'</p><p>'+a.discrepancies.map(safe).join(' · ')+'</p></div>'}catch(e){toast(e.message)}finally{b.disabled=false}}if(b.hasAttribute('data-limit-audit'))loadLimitAudit();if(b.hasAttribute('data-limit-refresh'))loadLimitPage(true);if(b.hasAttribute('data-limit-more'))loadLimitPage(false);if(b.dataset.limitCancel)cancelLimitOrder(b.dataset.limitCancel,b);if(b.hasAttribute('data-operations-refresh'))loadOperations();if(b.hasAttribute('data-events-refresh'))loadEvents(true);if(b.hasAttribute('data-project-refresh'))loadConsumer();if(b.hasAttribute('data-project-advance'))loadConsumer(true);if(b.hasAttribute('data-events-more'))loadEvents(false);if(b.hasAttribute('data-benchmark-refresh'))loadBenchmark();if(b.hasAttribute('data-performance-refresh'))loadPerformance();if(b.hasAttribute('data-accounting-refresh'))loadAccounting();if(b.hasAttribute('data-scenario'))runScenario();if(b.hasAttribute('data-projection'))runProjection();if(b.hasAttribute('data-ledger-refresh'))loadLedger(true);if(b.hasAttribute('data-ledger-more'))loadLedger(false);if(b.hasAttribute('data-execution-report'))loadExecutionReport();if(b.hasAttribute('data-export-all'))exportAllExecutions(b);if(b.hasAttribute('data-export')){let url=URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)],{type:'text/csv'})),a=document.createElement('a');a.href=url;a.download='aperture-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}});
