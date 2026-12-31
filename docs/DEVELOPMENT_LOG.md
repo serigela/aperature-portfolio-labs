@@ -76,3 +76,30 @@ does not represent broker delivery or real trades.
 
 Next: account-scoped ownership and isolation, durable broker-delivery
 checkpoints, retention and bounded reconciliation policies.
+
+## 2026-12-31 — Bounded event processing and execution recovery
+
+- Enforced persisted journal envelope validation and additive V8 lifecycle and
+  quantity constraints; covered an existing checkpoint's migration.
+- Added finite high-water replay, oldest-pending-event diagnostics, and a
+  consistent projection status/audit inspection.
+- Implemented an opt-in fixed-delay local projection worker with bounded
+  batches, explicit outcomes, and runtime metrics. Manual and scheduled
+  advancement share the same durable checkpoint lock.
+- Added read-only current-ledger execution lookup and terminal recovery for
+  ambiguous market-order responses; verified returned execution identity,
+  guarded in-flight ticket edits, invalidated stale derived views at reset
+  and access boundaries, and exposed conditional event lifecycle details.
+- Extended H2, PostgreSQL, local authorization, JS and packaged smoke tests,
+  and refreshed the API, migration, operations and study-lab documentation.
+
+Verification in the development workspace: 48 Node tests and 36 JS syntax
+checks passed; shell syntax and Git whitespace checks passed. This environment
+has a Java 21 runtime but no Maven or Java compiler, so Java compilation, H2,
+PostgreSQL and packaged application verification require the branch CI results.
+The branch remains isolated from main until those results are checked.
+
+Next: improve bounded reconciliation and durable recovery, separate genuinely
+isolated accounts and permissions, then design broker delivery with retry,
+retention and poison-event policy. This remains a synthetic local educational
+simulator, not a connection to a financial institution or actual funds.
