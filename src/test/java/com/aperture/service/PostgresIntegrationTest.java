@@ -27,6 +27,17 @@ class PostgresIntegrationTest {
     @Autowired BenchmarkService benchmark;
     @Autowired EventJournal journal;
     @Autowired EventProjectionService consumer;
+    @Test void postgresLookupAndFiniteReplayLeaveTheLedgerUnchanged(){
+        service.reset();
+        var fill=service.execute(new PortfolioService.Order("pg-execution-lookup","AAPL",Side.buy,1,null));
+        long boundary=journal.recent(null,1,null).items().getFirst().eventId();
+        service.execute(new PortfolioService.Order("pg-after-boundary","AAPL",Side.buy,1,null));
+        var account=service.snapshot();
+        assertEquals(fill,service.executionByRequestId(fill.id()).orElseThrow());
+        assertTrue(service.executionByRequestId("pg-never-seen").isEmpty());
+        assertTrue(journal.replay(boundary,50,null,boundary).items().isEmpty());
+        assertEquals(account,service.snapshot());
+    }
     @Test void postgresOwnershipBackfillAndResetRemainScoped(){
         service.reset();
         service.execute(new PortfolioService.Order("pg-scope","AAPL",Side.buy,1,null));
