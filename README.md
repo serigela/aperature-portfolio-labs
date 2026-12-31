@@ -59,7 +59,7 @@ The front end is a responsive static JavaScript UI served by Spring Boot. The da
 | `PortfolioService` | Transaction boundaries, SQL persistence, simulation, idempotency and reconciliation |
 | `PortfolioMath` | Pure average-cost accounting, equity, volatility, drawdown and historical VaR |
 | `MarketFeed` | Scheduled synthetic correlated random walk |
-| `schema.sql` | Constraints, keyed ledger, positions, cash and equity history |
+| `db/migration/` | Versioned Flyway constraints, scoped positions, ledger and equity history |
 | `app.js` | Dashboard, order ticket, poll loop, controls and error handling |
 | `analytics.js` | Read-only presentation calculations |
 | `.github/workflows/ci.yml` | Maven and Node test pipeline |
@@ -115,7 +115,7 @@ For a deeper walkthrough:
 
 ## Scope and limitations
 
-This is an educational single-account simulator, not investment advice, a real brokerage, or production-ready banking infrastructure. The quote feed is synthetic and not predictive. No dividends, bid/ask spreads, fees, settlement, tax accounting, short selling, margin, or corporate actions are modeled. The ledger is append-only through normal order APIs, but an intentionally destructive demo reset exists. Equity history is bounded to approximately 300 observations; risk metrics are unannualized and based on the retained sample. Optional local role-based authentication is available; separate-account tenancy, immutable external audit storage, market feeds and production operational hardening remain future work. The UI's existing static demonstration is separate from this full-stack repository.
+This is an educational single-account simulator, not investment advice, a real brokerage, or production-ready banking infrastructure. The quote feed is synthetic and not predictive. No dividends, bid/ask spreads, fees, settlement, tax accounting, short selling, margin, or corporate actions are modeled. The ledger is append-only through normal order APIs, but an intentionally destructive demo reset exists. Equity history is bounded to approximately 300 observations; risk metrics are unannualized and based on the retained sample. Optional local role-based authentication is available. A durable singleton account scope exists, but separate authenticated accounts, immutable external audit storage, real market feeds and production operational hardening remain future work. The UI's existing static demonstration is separate from this full-stack repository.
 
 ### Advanced terminal workflow
 Use **Transactions** to filter the server-backed execution ledger and load older pages; export the loaded rows to CSV. In **Risk analytics**, enter a default percentage shock, optionally override held sectors, and run a server-calculated simulated scenario. Routine portfolio refreshes use compact API snapshots.
@@ -139,3 +139,19 @@ The **Operations** workspace displays the latest scheduled, bounded reconciliati
 ### Local access (optional)
 
 Enable Spring Security role-based access using local-only owner and observer credentials. The owner can perform simulated writes; the observer can inspect the **same** account and run read-only previews. The default loopback demo remains compatible. See the [local access-control lab](docs/LOCAL_ACCESS.md) for setup, CSRF workflow, role checks and limitations. Never deploy publicly.
+
+
+### Durable event processing and execution recovery
+
+The Event journal workspace shows bounded recorded events, the oldest pending
+row, and an independent audit of the same consumer checkpoint. Manual processing
+remains available. To experiment with background catch-up locally, set
+`PROJECTION_WORKER_ENABLED=true` before starting the app; the default is off.
+The optional worker folds a bounded batch into durable lifetime totals, without
+placing trades or contacting an external broker. Review the [operations runbook](docs/OPERATIONS.md)
+and [engineering labs](docs/ENGINEERING_LABS.md).
+
+If a market-order response is interrupted, use **Check execution** on the
+unchanged ticket to query the current-ledger fill by its request ID. A successful
+lookup retrieves the original fill without placing another order. Absence does
+not cancel an in-flight request; a demo reset also removes old ledger entries.
