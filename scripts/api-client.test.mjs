@@ -32,3 +32,10 @@ test('bounds hung requests without retrying or asserting execution failure',asyn
 test('rejects non-JSON success with correlation ID',async()=>{
  await assert.rejects(requestJson('/portfolio',{}, {fetchImpl:async()=>new Response('bad',{headers:{'X-Request-Id':id}})}),/Invalid server response · Request/);
 });
+
+test('rejects noncanonical 36-character correlation tokens',async()=>{
+ for(const token of ['-'.repeat(36),'a'.repeat(36)]){
+  await assert.rejects(requestJson('/orders',{}, {fetchImpl:async()=>new Response('{"error":"Rejected"}',{status:409,headers:{'X-Request-Id':token}})}),
+   error=>error.message==='Rejected'&&error.requestId===null);
+ }
+});

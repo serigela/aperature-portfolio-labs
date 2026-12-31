@@ -16,7 +16,7 @@ export async function requestJson(path,options={}, {fetchImpl=globalThis.fetch,t
   if(!headers.has('Content-Type'))headers.set('Content-Type','application/json');
   const response=await fetchImpl('/api'+path,{...rest,headers,signal:controller.signal,cache:'no-store'});
   const candidate=response.headers.get('X-Request-Id');
-  if(candidate&&/^[0-9a-f-]{36}$/i.test(candidate))requestId=candidate;
+  if(candidate&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidate))requestId=candidate;
   const suffix=()=>requestId?' · Request '+requestId:'';
   if(!response.ok){
    const data=await response.json().catch(()=>null);
