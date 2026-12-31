@@ -34,8 +34,7 @@ function syncAccessControls(){
 }
 function invalidateSession(error){
  session=null;state=null;revision++;snapshotStream.stop();clearAttempt();
- consumerGeneration++;consumerState=null;consumerAudit=null;consumerWorker=null;consumerPending=false;consumerError="";
- journalGeneration++;journalRows=[];journalCursor=null;journalPending=false;journalError="";
+ invalidateAccountViews();
  if($('#tradeDialog').open)$('#tradeDialog').close();
  syncAccessControls();
  $('#sessionLabel').textContent='ACCESS UNAVAILABLE';
@@ -65,12 +64,28 @@ let limitDraft={symbol:'AAPL',side:'buy',quantity:'1',price:''},limitId=null,lim
 let orderReview=null,reviewPending=false,reviewError='',reviewGeneration=0;
 let ledgerRows=[],ledgerCursor=null,ledgerPending=false,ledgerError='',ledgerRequest=0;
 let reportFrom='',reportTo='',executionReport=null,executionReportBusy=false,executionReportError='',reportGeneration=0;
-let scenarioDefault='-10',sectorOverrides={},scenarioResult=null,scenarioPending=false,scenarioError='';
+let scenarioDefault='-10',sectorOverrides={},scenarioResult=null,scenarioPending=false,scenarioError='',scenarioGeneration=0;
 let projectionSettings={horizonTicks:'10',paths:'2000',seed:'42'},projectionResult=null,projectionPending=false,projectionError='',projectionGeneration=0;
 let accountingResult=null,accountingPending=false,accountingError='',accountingGeneration=0;
 let performanceResult=null,performancePending=false,performanceError='',performanceGeneration=0;
 let allocationDraft={},allocationResult=null,allocationPending=false,allocationError='',allocationGeneration=0;
 let benchmarkResult=null,benchmarkPending=false,benchmarkError='',benchmarkGeneration=0;
+// Invalidate all account-derived asynchronous results at a reset/access boundary.
+function invalidateAccountViews(){
+ consumerGeneration++;consumerState=null;consumerAudit=null;consumerWorker=null;consumerPending=false;consumerError='';
+ journalGeneration++;journalRows=[];journalCursor=null;journalPending=false;journalError='';
+ operationsGeneration++;operationsResult=null;operationsPending=false;operationsError='';
+ allocationGeneration++;allocationResult=null;allocationPending=false;allocationError='';
+ projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';
+ scenarioGeneration++;scenarioResult=null;scenarioPending=false;scenarioError='';
+ accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';
+ performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';
+ benchmarkGeneration++;benchmarkResult=null;benchmarkPending=false;benchmarkError='';
+ limitGeneration++;limitRows=[];limitCursor=null;limitLoading=false;limitError='';limitId=null;limitDraft.price='';
+ limitAuditGeneration++;limitAuditResult=null;limitAuditPending=false;limitAuditError='';
+ ledgerRequest++;ledgerRows=[];ledgerCursor=null;ledgerPending=false;ledgerError='';clearExecutionReport();
+ clearReview();
+}
 const compactPortfolio='/portfolio?includeTransactions=false';
 const money=n=>(n/100).toLocaleString('en-US',{style:'currency',currency:'USD'}), pct=n=>(100*n).toFixed(2)+'%', signed=n=>(n>=0?'+':'−')+money(Math.abs(n)), cls=n=>n>=0?'pos':'neg', signedPct=n=>(n>=0?'+':'')+pct(n), fmtTime=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const safe=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -92,7 +107,7 @@ const snapshotStream=createSnapshotTransport({onSnapshot:next=>{
  if(!session||busy)return false;
  revision++;receiveSnapshot(next,'LIVE STREAM');return true;
 }});
-async function command(path,options){if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){journalGeneration++;journalPending=false;journalRows=[];journalCursor=null;journalError='';operationsGeneration++;operationsResult=null;operationsPending=false;operationsError='';allocationGeneration++;allocationResult=null;allocationPending=false;allocationError='';projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';benchmarkGeneration++;benchmarkResult=null;benchmarkPending=false;benchmarkError='';limitGeneration++;limitRows=[];limitCursor=null;limitLoading=false;limitError='';limitId=null;limitDraft.price='';limitAuditGeneration++;limitAuditResult=null;limitAuditPending=false;limitAuditError='';}render();if(session&&path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(session&&path.startsWith('/reset')&&page==='accounting')loadAccounting();if(session&&path.startsWith('/reset')&&page==='performance')loadPerformance();if(session&&path.startsWith('/reset')&&page==='benchmark')loadBenchmark();if(session&&path.startsWith('/reset')&&page==='limits')loadLimitPage(true);if(session&&path.startsWith('/reset')&&page==='operations')loadOperations();if(session&&path.startsWith('/reset')&&page==='events'){loadEvents(true);loadConsumer()}}catch(e){toast(e.message)}finally{busy=false;if(session)snapshotStream.start()}}
+async function command(path,options){if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){invalidateAccountViews();clearAttempt();}render();if(session&&path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(session&&path.startsWith('/reset')&&page==='accounting')loadAccounting();if(session&&path.startsWith('/reset')&&page==='performance')loadPerformance();if(session&&path.startsWith('/reset')&&page==='benchmark')loadBenchmark();if(session&&path.startsWith('/reset')&&page==='limits')loadLimitPage(true);if(session&&path.startsWith('/reset')&&page==='operations')loadOperations();if(session&&path.startsWith('/reset')&&page==='events'){loadEvents(true);loadConsumer()}}catch(e){toast(e.message)}finally{busy=false;if(session)snapshotStream.start()}}
 const titles={overview:'Overview',holdings:'Holdings',market:'Market watch',transactions:'Transactions',limits:'Limit orders',accounting:'Cost basis & lots',performance:'Performance',benchmark:'Benchmark',rebalance:'Rebalance planner',risk:'Risk analytics',operations:'Operations',events:'Event journal',architecture:'Engineering guide'};
 function title(h,description,actions=''){return '<div class="titlebar"><div><div class="eyebrow">PORTFOLIO / USD</div><h1>'+h+'</h1><p>'+description+'</p></div>'+actions+'</div>'}
 function kpi(label,num,detail,c=''){return '<div class="panel kpi"><div class="kpi-label">'+label+'</div><div class="kpi-value '+c+'">'+num+'</div><div class="kpi-detail">'+detail+'</div></div>'}
@@ -134,13 +149,15 @@ function scenarioPanel(s){
 }
 async function runScenario(){
  if(scenarioPending)return;
+ const generation=++scenarioGeneration;
  scenarioPending=true;scenarioError='';scenarioResult=null;render();
  try{
   const sectors=Object.keys(stats(state).sector);
   const body=scenarioBody(scenarioDefault,Object.fromEntries(Object.entries(sectorOverrides).filter(([k])=>sectors.includes(k))));
-  scenarioResult=await api('/risk/stress',{method:'POST',body:JSON.stringify(body)});
- }catch(e){scenarioError=e.message}
- finally{scenarioPending=false;if(page==='risk')render()}
+  const result=await api('/risk/stress',{method:'POST',body:JSON.stringify(body)});
+  if(generation===scenarioGeneration)scenarioResult=result;
+ }catch(e){if(generation===scenarioGeneration)scenarioError=e.message}
+ finally{if(generation===scenarioGeneration){scenarioPending=false;if(page==='risk'&&session)render()}}
 }
 function projectionPanel(){
  const count=state.returns.length;
