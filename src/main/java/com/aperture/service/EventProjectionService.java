@@ -30,12 +30,20 @@ public class EventProjectionService {
                 p.submitted(),p.cancelled(),p.matched(),p.rejected(),p.resets(),p.lastResetId())!=1)
             throw new IllegalStateException("Projection checkpoint missing");
     }
-    public record Status(EventProjection totals,long pendingCount,long latestEventId){}
+    public record Status(EventProjection totals,long pendingCount,long latestEventId,Long oldestPendingEventId,Long oldestPendingOccurredAt){}
     @Transactional
     public Status status(){
         var totals=locked();
-        return db.queryForObject("SELECT COUNT(*) AS pending, COALESCE(MAX(event_id),?) AS latest FROM financial_event WHERE account_id=1 AND event_id>?",
-            (r,i)->new Status(totals,r.getLong("pending"),r.getLong("latest")),totals.cursor(),totals.cursor());
+        // Both aggregate and head are evaluated in one statement, including concurrent inserts.
+        return db.queryForObject("""
+            SELECT c.pending,c.latest,h.event_id,h.occurred_at
+            FROM (SELECT COUNT(*) AS pending,COALESCE(MAX(event_id),?) AS latest
+                FROM financial_event WHERE account_id=1 AND event_id>?) c
+            LEFT JOIN (SELECT event_id,occurred_at FROM financial_event
+                WHERE account_id=1 AND event_id>? ORDER BY event_id LIMIT 1) h ON 1=1
+            """,(r,i)->new Status(totals,r.getLong("pending"),r.getLong("latest"),
+                r.getObject("event_id",Long.class),r.getObject("occurred_at",Long.class)),
+            totals.cursor(),totals.cursor(),totals.cursor());
     }
     public record Audit(boolean reconciled,EventProjection stored,EventProjection expected){}
     /** Independent SQL aggregation over the processed prefix; never repair silently. */
