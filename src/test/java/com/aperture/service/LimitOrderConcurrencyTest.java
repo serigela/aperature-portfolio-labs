@@ -14,6 +14,14 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 class LimitOrderConcurrencyTest {
     @Autowired PortfolioService portfolio;
+    @Autowired LimitOrderBook book;
+    @Test void orderBookWritesRequireAnExistingTransaction(){
+        var request=new LimitOrder.Request("guarded","AAPL",buy,1,100);
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,()->book.insert(request,0));
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,
+            ()->book.finish("guarded",LimitOrder.Status.CANCELLED,null,"Cancelled"));
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,book::clear);
+    }
     @Test void concurrentPlacementIsIdempotentAndMarketIdsCannotCollide() throws Exception {
         portfolio.reset();
         var req=new LimitOrder.Request("duplicate-limit","AAPL",buy,1,1000000);
