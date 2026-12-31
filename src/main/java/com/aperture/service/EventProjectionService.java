@@ -30,18 +30,26 @@ public class EventProjectionService {
                 p.submitted(),p.cancelled(),p.matched(),p.rejected(),p.resets(),p.lastResetId())!=1)
             throw new IllegalStateException("Projection checkpoint missing");
     }
-    public record Status(EventProjection totals,long pendingCount,long latestEventId){}
+    public record Status(EventProjection totals,long pendingCount,long latestEventId,Long oldestPendingEventId,Long oldestPendingOccurredAt){}
     @Transactional
-    public Status status(){
-        var totals=locked();
-        return db.queryForObject("SELECT COUNT(*) AS pending, COALESCE(MAX(event_id),?) AS latest FROM financial_event WHERE account_id=1 AND event_id>?",
-            (r,i)->new Status(totals,r.getLong("pending"),r.getLong("latest")),totals.cursor(),totals.cursor());
+    public Status status(){return statusLocked(locked());}
+    private Status statusLocked(EventProjection totals){
+        // Both aggregate and head are evaluated in one statement, including concurrent inserts.
+        return db.queryForObject("""
+            SELECT c.pending,c.latest,h.event_id,h.occurred_at
+            FROM (SELECT COUNT(*) AS pending,COALESCE(MAX(event_id),?) AS latest
+                FROM financial_event WHERE account_id=1 AND event_id>?) c
+            LEFT JOIN (SELECT event_id,occurred_at FROM financial_event
+                WHERE account_id=1 AND event_id>? ORDER BY event_id LIMIT 1) h ON 1=1
+            """,(r,i)->new Status(totals,r.getLong("pending"),r.getLong("latest"),
+                r.getObject("event_id",Long.class),r.getObject("occurred_at",Long.class)),
+            totals.cursor(),totals.cursor(),totals.cursor());
     }
     public record Audit(boolean reconciled,EventProjection stored,EventProjection expected){}
     /** Independent SQL aggregation over the processed prefix; never repair silently. */
     @Transactional
-    public Audit audit(){
-        var p=locked();
+    public Audit audit(){return auditLocked(locked());}
+    private Audit auditLocked(EventProjection p){
         var expected=db.queryForObject("""
             SELECT COALESCE(MAX(event_id),0) AS cursor_id, COUNT(*) AS processed,
               COALESCE(SUM(CASE WHEN event_type='FILL_EXECUTED' AND side='buy' THEN 1 ELSE 0 END),0) AS buy_fills,
@@ -57,6 +65,13 @@ public class EventProjectionService {
               FROM financial_event WHERE account_id=1 AND event_id<=?
             """,this::map,p.cursor());
         return new Audit(p.equals(expected),p,expected);
+    }
+    public record Inspection(Status status,Audit audit){}
+    /** The audit and status refer to exactly the same locked checkpoint, even with competing workers. */
+    @Transactional
+    public Inspection inspect(){
+        var p=locked();
+        return new Inspection(statusLocked(p),auditLocked(p));
     }
     public record Batch(int processedInBatch,EventProjection totals,boolean hasMore){}
     /** Serialized workers fold a bounded committed page and save totals + cursor atomically. */

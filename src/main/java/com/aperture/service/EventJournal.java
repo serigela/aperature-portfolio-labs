@@ -33,10 +33,17 @@ public class EventJournal {
     /** Ascending committed-event replay. Advance only after the consumer processes the page. */
     @Transactional(readOnly=true)
     public ReplayPage replay(long afterId,int limit,JournalEvent.Type type){
+        return replay(afterId,limit,type,null);
+    }
+    /** Optional inclusive high-water boundary makes a finite training replay reproducible. */
+    @Transactional(readOnly=true)
+    public ReplayPage replay(long afterId,int limit,JournalEvent.Type type,Long throughId){
         validateLimit(limit);
-        if(afterId<0)throw new IllegalArgumentException("Event cursor cannot be negative");
+        if(afterId<0||(throughId!=null&&throughId<afterId))
+            throw new IllegalArgumentException("Invalid event replay range");
         var sql=new StringBuilder("SELECT * FROM financial_event WHERE account_id=1 AND event_id>?");
         var args=new ArrayList<Object>();args.add(afterId);
+        if(throughId!=null){sql.append(" AND event_id<=?");args.add(throughId);}
         if(type!=null){sql.append(" AND event_type=?");args.add(type.name());}
         sql.append(" ORDER BY event_id LIMIT ?");args.add(limit+1);
         var rows=db.query(sql.toString(),this::map,args.toArray());

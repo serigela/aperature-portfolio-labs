@@ -3,7 +3,7 @@ set -euo pipefail
 export PORT=18081
 export SERVER_ADDRESS=127.0.0.1
 export DATABASE_URL='jdbc:h2:mem:auth_smoke;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1'
-export FEED_ENABLED=false RECONCILIATION_ENABLED=false APERTURE_AUTH_ENABLED=true
+export FEED_ENABLED=false RECONCILIATION_ENABLED=false APERTURE_AUTH_ENABLED=true PROJECTION_WORKER_ENABLED=false
 export APERTURE_OWNER_NAME=owner APERTURE_OBSERVER_NAME=observer
 # Generate disposable credentials; never use a user's passwords or print these values.
 APERTURE_OWNER_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_hex(20))')
@@ -35,4 +35,8 @@ curl -fsS -u "owner:$APERTURE_OWNER_PASSWORD" -b "$temp/owner.cookies" -H "X-CSR
   python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="FILLED"'
 curl -fsS -u "observer:$APERTURE_OBSERVER_PASSWORD" "$base/api/audit" |
   python3 -c 'import json,sys; assert json.load(sys.stdin)["reconciled"]'
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/orders/execution?requestId=auth-smoke")" = 401
+curl -fsS -u "observer:$APERTURE_OBSERVER_PASSWORD" "$base/api/orders/execution?requestId=auth-smoke" |
+  python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="FILLED"'
+test "$(curl -sS -o /dev/null -w '%{http_code}' -u "observer:$APERTURE_OBSERVER_PASSWORD" -b "$temp/observer.cookies" -H "X-CSRF-TOKEN: $observer_token" -X POST "$base/api/events/projection/advance")" = 403
 echo 'Packaged authenticated owner/observer smoke checks passed'

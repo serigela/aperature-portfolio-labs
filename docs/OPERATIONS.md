@@ -37,3 +37,33 @@ Set `RECONCILIATION_ENABLED=false` to disable the scheduled checks or `RECONCILI
 6. Compare request IDs on two HTTP requests and the timer's count by outcome. Explain why correlation IDs differ even when retrying one idempotent order.
 
 For a future production design, separate liveness from financial integrity, add authentication and tenancy, dedicated bounded background scheduling, checkpoint-based reconciliation, alert routing, persistent audit evidence and appropriate rate limits.
+
+## Optional background event projection
+
+The local projection worker is **disabled by default**. To enable it for a
+local study session, set the following variables before starting the app
+(or in the local Compose .env file):
+
+```sh
+PROJECTION_WORKER_ENABLED=true
+PROJECTION_WORKER_MS=10000
+PROJECTION_WORKER_BATCH=100
+```
+
+Intervals are bounded to 1,000–3,600,000 milliseconds; a batch may contain 1–200
+events. Each scheduled invocation performs one transaction and then waits for
+the configured fixed delay. It uses the same database checkpoint lock as the
+manual advance endpoint, so manual and scheduled workers cannot double-count
+a committed event. No network broker is involved. A failure records an ERROR
+and waits until the next scheduled invocation; it does not skip malformed events
+or spin in an immediate retry loop.
+
+Inspect `/api/events/projection/inspection` for the checkpoint and oldest
+pending event or `/api/events/projection/worker` for the last worker observation.
+Local Actuator metrics include `aperture.projection.worker.events` (events
+processed by this scheduled worker since startup) and
+`aperture.projection.worker.duration` with bounded outcome labels. Manual
+advances are not included in the worker counter. Runtime telemetry resets on
+restart; the database checkpoint does not. Neither metric guarantees delivery
+to an external system. A persistent ERROR calls for investigation, not deleting
+the journal or moving the checkpoint by hand.

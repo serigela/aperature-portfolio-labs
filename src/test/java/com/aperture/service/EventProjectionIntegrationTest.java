@@ -31,6 +31,15 @@ class EventProjectionIntegrationTest {
         }
         assertEquals(5,consumer.status().totals().buyFills());assertTrue(consumer.audit().reconciled());
     }
+    @Test void inspectionAuditsExactlyTheReportedCheckpoint(){
+        portfolio.execute(new PortfolioService.Order("inspect-one","AAPL",buy,1,null));
+        consumer.advance(1);
+        portfolio.execute(new PortfolioService.Order("inspect-two","AAPL",buy,1,null));
+        var inspection=consumer.inspect();
+        assertEquals(inspection.status().totals(),inspection.audit().stored());
+        assertTrue(inspection.audit().reconciled());
+        assertEquals(1,inspection.status().pendingCount());
+    }
     @Test void rollbackLeavesCheckpointAndTotalsUnchanged(){
         portfolio.execute(new PortfolioService.Order("rolled-projection","AAPL",buy,1,null));
         var before=consumer.status();
@@ -56,11 +65,14 @@ class EventProjectionIntegrationTest {
         portfolio.execute(new PortfolioService.Order("status-b","AAPL",buy,1,null));
         var before=consumer.status();
         assertEquals(2,before.pendingCount());assertEquals(0,before.totals().cursor());
+        assertNotNull(before.oldestPendingEventId());assertNotNull(before.oldestPendingOccurredAt());
         consumer.advance(1);
         var midway=consumer.status();
         assertEquals(1,midway.pendingCount());assertEquals(before.latestEventId(),midway.latestEventId());
+        assertEquals(midway.latestEventId(),midway.oldestPendingEventId().longValue());
         consumer.advance(10);
         var after=consumer.status();assertEquals(0,after.pendingCount());assertEquals(after.latestEventId(),after.totals().cursor());
+        assertNull(after.oldestPendingEventId());assertNull(after.oldestPendingOccurredAt());
     }
     @Test void boundedReplayAdvancesAtomicallyAndRetriesDoNotDuplicate(){
         var fill=portfolio.execute(new PortfolioService.Order("p-fill","AAPL",buy,2,null));

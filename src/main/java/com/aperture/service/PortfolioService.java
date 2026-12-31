@@ -212,6 +212,15 @@ public class PortfolioService implements ApplicationRunner {
         journal.append(JournalEvent.Draft.limit(JournalEvent.Type.LIMIT_CANCELLED,cancelled));
         return cancelled;
     }
+    /** Look up a current-ledger execution under the same account lock used for writes. */
+    @Transactional
+    public Optional<Transaction> executionByRequestId(String requestId){
+        if(requestId==null||!requestId.matches("[A-Za-z0-9_-]{1,80}"))
+            throw new IllegalArgumentException("Invalid execution request ID");
+        account();
+        return db.query("SELECT * FROM trade_fill WHERE account_id=1 AND request_id=?",
+            this::mapTrade,requestId).stream().findFirst();
+    }
     @Transactional
     public Transaction execute(Order order) {
         if(order.id==null || !order.id.matches("[A-Za-z0-9_-]{1,80}") || order.symbol==null || order.side==null)

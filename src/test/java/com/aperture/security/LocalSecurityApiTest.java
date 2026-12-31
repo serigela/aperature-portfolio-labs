@@ -117,6 +117,13 @@ class LocalSecurityApiTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.pendingCount").isNumber());
         mvc.perform(get("/api/events/projection/audit").header("Authorization",OBSERVER))
             .andExpect(status().isOk()).andExpect(jsonPath("$.reconciled").isBoolean());
+        mvc.perform(get("/api/events/projection/worker")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/events/projection/worker").header("Authorization",OBSERVER))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.observation.outcome").value("DISABLED"));
+        mvc.perform(get("/api/events/projection/inspection").header("Authorization",OBSERVER))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.audit.reconciled").isBoolean())
+            .andExpect(jsonPath("$.worker.enabled").value(false));
         var observer=token(OBSERVER);var owner=token(OWNER);
         mvc.perform(authorized(post("/api/events/projection/advance"),OBSERVER,observer)).andExpect(status().isForbidden());
         mvc.perform(post("/api/events/projection/advance").header("Authorization",OWNER)).andExpect(status().isForbidden());
@@ -131,6 +138,8 @@ class LocalSecurityApiTest {
             .andExpect(jsonPath("$.items").isArray());
         mvc.perform(get("/api/events").header("Authorization",OWNER).param("limit","201"))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").isNotEmpty());
+        mvc.perform(get("/api/events").header("Authorization",OWNER).param("afterId","4").param("throughId","3"))
+            .andExpect(status().isBadRequest());
         mvc.perform(get("/api/events").header("Authorization",OWNER).param("type","UNKNOWN"))
             .andExpect(status().isBadRequest());
         var token=token(OWNER);

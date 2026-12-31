@@ -23,6 +23,16 @@ class EventJournalIntegrationTest {
     private int count(String type,String request){
         return db.queryForObject("SELECT COUNT(*) FROM financial_event WHERE event_type=? AND request_id=?",Integer.class,type,request);
     }
+    @Test void databaseRejectsMissingSequenceAndOversizedQuantity(){
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            ()->db.update("INSERT INTO financial_event(event_type,occurred_at) VALUES ('DEMO_RESET',1)"));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            ()->db.update("""
+                INSERT INTO financial_event(event_type,request_id,symbol,side,quantity,price_cents,ledger_seq,occurred_at)
+                VALUES ('FILL_EXECUTED','invalid','AAPL','buy',100001,10,1,1)
+                """));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM financial_event",Integer.class));
+    }
     @Test void journalAndFinancialRowsRollBackTogether(){
         var before=portfolio.snapshot(false);
         assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status->{
@@ -58,6 +68,19 @@ class EventJournalIntegrationTest {
         assertEquals(next.nextAfterId(),journal.replay(next.nextAfterId(),1,null).nextAfterId());
         assertThrows(IllegalArgumentException.class,()->journal.replay(-1,1,null));
         assertThrows(IllegalArgumentException.class,()->journal.replay(0,201,null));
+    }
+    @Test void replayHighWaterExcludesLaterEventsEvenAcrossPages(){
+        portfolio.execute(new PortfolioService.Order("frozen-a","AAPL",buy,1,null));
+        portfolio.execute(new PortfolioService.Order("frozen-b","AAPL",buy,1,null));
+        long through=journal.recent(null,1,null).items().getFirst().eventId();
+        var page=journal.replay(0,1,null,through);
+        assertTrue(page.hasMore());
+        portfolio.execute(new PortfolioService.Order("frozen-c","AAPL",buy,1,null));
+        var next=journal.replay(page.nextAfterId(),1,null,through);
+        assertEquals("frozen-b",next.items().getFirst().requestId());
+        assertFalse(next.hasMore());
+        assertTrue(journal.replay(through,1,null,through).items().isEmpty());
+        assertThrows(IllegalArgumentException.class,()->journal.replay(through,1,null,through-1));
     }
     @Test void resetPreservesEventIdsAndDistinguishesReusedOrderIds(){
         var request=new PortfolioService.Order("reused","AAPL",buy,1,null);

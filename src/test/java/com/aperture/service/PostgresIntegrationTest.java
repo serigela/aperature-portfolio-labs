@@ -27,6 +27,17 @@ class PostgresIntegrationTest {
     @Autowired BenchmarkService benchmark;
     @Autowired EventJournal journal;
     @Autowired EventProjectionService consumer;
+    @Test void postgresLookupAndFiniteReplayLeaveTheLedgerUnchanged(){
+        service.reset();
+        var fill=service.execute(new PortfolioService.Order("pg-execution-lookup","AAPL",Side.buy,1,null));
+        long boundary=journal.recent(null,1,null).items().getFirst().eventId();
+        service.execute(new PortfolioService.Order("pg-after-boundary","AAPL",Side.buy,1,null));
+        var account=service.snapshot();
+        assertEquals(fill,service.executionByRequestId(fill.id()).orElseThrow());
+        assertTrue(service.executionByRequestId("pg-never-seen").isEmpty());
+        assertTrue(journal.replay(boundary,50,null,boundary).items().isEmpty());
+        assertEquals(account,service.snapshot());
+    }
     @Test void postgresOwnershipBackfillAndResetRemainScoped(){
         service.reset();
         service.execute(new PortfolioService.Order("pg-scope","AAPL",Side.buy,1,null));
@@ -36,6 +47,10 @@ class PostgresIntegrationTest {
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
             ()->db.update("UPDATE event_projection SET account_id=2 WHERE id=1"));
         assertTrue(service.reconcile().reconciled());
+    }
+    @Test void postgresRejectsInvalidJournalLifecycle(){
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            ()->db.update("INSERT INTO financial_event(event_type,occurred_at) VALUES ('DEMO_RESET',1)"));
     }
     @Test void postgresProjectionCatchesUpAndPreservesLifetimeTotalsAcrossReset(){
         service.reset();
@@ -53,7 +68,7 @@ class PostgresIntegrationTest {
     }
     @Test void migrationsAndConcurrentIdempotentOrders() throws Exception {
         service.reset();
-        assertEquals(7, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
+        assertEquals(8, db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=true AND version IS NOT NULL",Integer.class));
         var before=service.snapshot();
         var prior=journal.recent(null,1,null).items().getFirst().eventId();
         var req=new PortfolioService.Order("postgres-retry","AAPL",Side.buy,1,null);

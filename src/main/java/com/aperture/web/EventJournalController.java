@@ -15,8 +15,9 @@ public class EventJournalController {
     public EventJournalController(EventJournal journal){this.journal=journal;}
     @GetMapping
     public ResponseEntity<EventJournal.ReplayPage> replay(@RequestParam(defaultValue="0") long afterId,
-        @RequestParam(defaultValue="50") int limit,@RequestParam(required=false) JournalEvent.Type type){
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(journal.replay(afterId,limit,type));
+        @RequestParam(defaultValue="50") int limit,@RequestParam(required=false) JournalEvent.Type type,
+        @RequestParam(required=false) Long throughId){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(journal.replay(afterId,limit,type,throughId));
     }
     @GetMapping("/recent")
     public ResponseEntity<EventJournal.RecentPage> recent(@RequestParam(required=false) Long beforeId,

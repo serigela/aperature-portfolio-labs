@@ -6,6 +6,11 @@ import com.aperture.domain.PortfolioMath.Side;
 public record JournalEvent(long eventId, Type type, String requestId, String symbol, Side side,
                            Long quantity, Long priceCents, Long ledgerSeq, Long orderSeq,
                            String reason, long occurredAt) {
+    public JournalEvent {
+        if(eventId<1)throw new IllegalArgumentException("Invalid persisted event ID");
+        // Validate stored envelopes at the read boundary as well as at append time.
+        new Draft(type,requestId,symbol,side,quantity,priceCents,ledgerSeq,orderSeq,reason,occurredAt);
+    }
     public enum Type { FILL_EXECUTED, LIMIT_SUBMITTED, LIMIT_CANCELLED, LIMIT_FILLED, LIMIT_REJECTED, DEMO_RESET }
 
     public record Draft(Type type, String requestId, String symbol, Side side, Long quantity,

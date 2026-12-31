@@ -4,6 +4,8 @@ import com.aperture.domain.LimitOrder;
 import com.aperture.domain.PortfolioMath.Side;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import java.sql.*;
 import java.util.*;
 
@@ -23,6 +25,7 @@ public class LimitOrderBook {
     }
     public long count(){return Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM limit_order WHERE account_id=1",Long.class));}
     public long openCount(){return Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM limit_order WHERE account_id=1 AND status='OPEN'",Long.class));}
+    @Transactional(propagation=Propagation.MANDATORY)
     public LimitOrder.View insert(LimitOrder.Request r,long tick){
         long seq=Math.addExact(Objects.requireNonNull(db.queryForObject("SELECT COALESCE(MAX(order_seq),0) FROM limit_order WHERE account_id=1",Long.class)),1);
         long now=System.currentTimeMillis();
@@ -43,6 +46,7 @@ public class LimitOrderBook {
         var items=List.copyOf(rows.subList(0,Math.min(rows.size(),limit)));
         return new LimitOrder.Page(items,rows.size()>limit?items.getLast().orderSeq():null);
     }
+    @Transactional(propagation=Propagation.MANDATORY)
     public LimitOrder.View finish(String id,LimitOrder.Status status,Long fillSeq,String reason){
         if(status==LimitOrder.Status.OPEN)throw new IllegalArgumentException("Terminal status required");
         int changed=db.update("UPDATE limit_order SET status=?,fill_seq=?,reason=?,updated_at=? WHERE account_id=1 AND request_id=? AND status='OPEN'",
@@ -55,5 +59,6 @@ public class LimitOrderBook {
         if(rows.size()>LimitOrder.MAX_RETAINED)throw new IllegalStateException("Limit order history exceeds capacity");
         return List.copyOf(rows);
     }
+    @Transactional(propagation=Propagation.MANDATORY)
     public void clear(){db.update("DELETE FROM limit_order WHERE account_id=1");}
 }

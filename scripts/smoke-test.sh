@@ -6,6 +6,7 @@ export DATABASE_URL='jdbc:h2:mem:smoke;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB
 export FEED_ENABLED=false
 export RECONCILIATION_ENABLED=false
 export APERTURE_AUTH_ENABLED=false
+export PROJECTION_WORKER_ENABLED=false
 log=$(mktemp)
 headers=$(mktemp)
 java -jar target/portfolio-lab-1.0.0.jar > "$log" 2>&1 &
@@ -44,6 +45,14 @@ curl -fsS "$base/event-projection.js" >/dev/null
 curl -fsS "$base/api/events/projection" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["pendingCount"]>=2'
 curl -fsS -X POST "$base/api/events/projection/advance?limit=200" | python3 -c 'import json,sys; assert json.load(sys.stdin)["processedInBatch"]>=2'
 curl -fsS "$base/api/events/projection/audit" | python3 -c 'import json,sys; assert json.load(sys.stdin)["reconciled"]'
+curl -fsS "$base/api/events/projection/inspection" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["status"]["totals"]==x["audit"]["stored"] and x["audit"]["reconciled"] and not x["worker"]["enabled"]'
+curl -fsS "$base/api/events/projection/worker" | python3 -c 'import json,sys; assert json.load(sys.stdin)["observation"]["outcome"]=="DISABLED"'
+curl -fsS -H 'Content-Type: application/json' -d '{"id":"lookup-smoke","symbol":"AAPL","side":"buy","qty":1}' "$base/api/orders" > /dev/null
+curl -fsS "$base/api/orders/execution?requestId=lookup-smoke" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["id"]=="lookup-smoke" and x["status"]=="FILLED"'
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/orders/execution?requestId=absent")" = 404
+curl -fsS -X POST "$base/api/events/projection/advance?limit=200" > /dev/null
 curl -fsS -X POST "$base/api/events/projection/advance?limit=200" | python3 -c 'import json,sys; assert json.load(sys.stdin)["processedInBatch"]==0'
 echo 'Packaged application smoke checks passed'
 bash scripts/auth-smoke-test.sh
+
+bash scripts/projection-worker-smoke-test.sh

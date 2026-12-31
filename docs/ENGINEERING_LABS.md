@@ -86,3 +86,23 @@ and multi-account ownership must be designed before broadening use.
 4. Reset the demo. Observe the reset marker and retain lifetime totals.
 5. Discuss how to extend this one local consumer to durable, per-account
    offsets, retention, an external broker, poison-event isolation and retries.
+
+## Lab — deterministic event catch-up and ambiguous order results
+
+1. Start the app with the background worker off. Submit three local paper
+   orders and record the latest event ID. Replay two events per page with that
+   ID as `throughId`; submit another order between pages and verify it is
+   excluded from the finite replay.
+2. Enable the worker with batch size two and a short interval. Compare
+   checkpoint, pending rows, oldest event and outcome after each run.
+   Manually advance while the worker is active; explain why the same row lock
+   prevents double-counting. Observe the independent audit of the same cursor.
+3. Submit a market order with an explicit request ID, discard its response
+   and retrieve the existing fill via `GET /api/orders/execution?requestId=...`.
+   Compare cash and ledger before and after the GET. Explain why a 404 is not
+   proof of cancellation, and why current-ledger IDs are scoped to the reset
+   boundary.
+4. Review V8 and the worker tests: why does SQL CHECK need explicit
+   `IS NOT NULL`, and why do failure outcomes avoid claiming a processed batch?
+   Sketch a future broker-delivery state machine with bounded retries and
+   idempotent delivery, without claiming the local worker is a Kafka publisher.

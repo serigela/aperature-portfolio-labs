@@ -1,3 +1,4 @@
+import {executionLookupPath,verifiedExecution} from './execution-lookup.js';
 import {projectionHtml} from './event-projection.js';
 import {eventPath,eventTypeOptions,eventRows} from './event-journal.js';
 import {operationsHtml} from './operations-view.js';
@@ -32,9 +33,8 @@ function syncAccessControls(){
  for(const control of $$('#newTrade,#pause,#reset,#vol,[data-trade]'))control.disabled=!allowed;
 }
 function invalidateSession(error){
- session=null;state=null;revision++;snapshotStream.stop();
- consumerGeneration++;consumerState=null;consumerAudit=null;consumerPending=false;consumerError="";
- journalGeneration++;journalRows=[];journalCursor=null;journalPending=false;journalError="";
+ session=null;state=null;revision++;snapshotStream.stop();clearAttempt();
+ invalidateAccountViews();
  if($('#tradeDialog').open)$('#tradeDialog').close();
  syncAccessControls();
  $('#sessionLabel').textContent='ACCESS UNAVAILABLE';
@@ -53,22 +53,39 @@ async function initializeSession(){
   snapshotStream.start();
  }catch(error){invalidateSession(error); }finally{sessionPending=false;}
 }
-let consumerState=null,consumerAudit=null,consumerPending=false,consumerError="",consumerGeneration=0;
+let consumerState=null,consumerAudit=null,consumerWorker=null,consumerPending=false,consumerError="",consumerGeneration=0;
 let journalRows=[],journalCursor=null,journalPending=false,journalError="",journalType="",journalGeneration=0;
 let operationsResult=null,operationsPending=false,operationsError='',operationsGeneration=0;
 let state=null,page='overview',running=false,side='buy',range=100,filter='all',query='',stress=10;
 let busy=false,polling=false,orderId=null,displayedPrice=null,revision=0;
+let lastAttempt=null;
 let limitAuditResult=null,limitAuditPending=false,limitAuditError='',limitAuditGeneration=0;
 let limitDraft={symbol:'AAPL',side:'buy',quantity:'1',price:''},limitId=null,limitRows=[],limitCursor=null,limitFilter='all',limitLoading=false,limitPlacing=false,limitError='',limitGeneration=0;
 let orderReview=null,reviewPending=false,reviewError='',reviewGeneration=0;
 let ledgerRows=[],ledgerCursor=null,ledgerPending=false,ledgerError='',ledgerRequest=0;
 let reportFrom='',reportTo='',executionReport=null,executionReportBusy=false,executionReportError='',reportGeneration=0;
-let scenarioDefault='-10',sectorOverrides={},scenarioResult=null,scenarioPending=false,scenarioError='';
+let scenarioDefault='-10',sectorOverrides={},scenarioResult=null,scenarioPending=false,scenarioError='',scenarioGeneration=0;
 let projectionSettings={horizonTicks:'10',paths:'2000',seed:'42'},projectionResult=null,projectionPending=false,projectionError='',projectionGeneration=0;
 let accountingResult=null,accountingPending=false,accountingError='',accountingGeneration=0;
 let performanceResult=null,performancePending=false,performanceError='',performanceGeneration=0;
 let allocationDraft={},allocationResult=null,allocationPending=false,allocationError='',allocationGeneration=0;
 let benchmarkResult=null,benchmarkPending=false,benchmarkError='',benchmarkGeneration=0;
+// Invalidate all account-derived asynchronous results at a reset/access boundary.
+function invalidateAccountViews(){
+ consumerGeneration++;consumerState=null;consumerAudit=null;consumerWorker=null;consumerPending=false;consumerError='';
+ journalGeneration++;journalRows=[];journalCursor=null;journalPending=false;journalError='';
+ operationsGeneration++;operationsResult=null;operationsPending=false;operationsError='';
+ allocationGeneration++;allocationResult=null;allocationPending=false;allocationError='';
+ projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';
+ scenarioGeneration++;scenarioResult=null;scenarioPending=false;scenarioError='';
+ accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';
+ performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';
+ benchmarkGeneration++;benchmarkResult=null;benchmarkPending=false;benchmarkError='';
+ limitGeneration++;limitRows=[];limitCursor=null;limitLoading=false;limitError='';limitId=null;limitDraft.price='';
+ limitAuditGeneration++;limitAuditResult=null;limitAuditPending=false;limitAuditError='';
+ ledgerRequest++;ledgerRows=[];ledgerCursor=null;ledgerPending=false;ledgerError='';clearExecutionReport();
+ clearReview();
+}
 const compactPortfolio='/portfolio?includeTransactions=false';
 const money=n=>(n/100).toLocaleString('en-US',{style:'currency',currency:'USD'}), pct=n=>(100*n).toFixed(2)+'%', signed=n=>(n>=0?'+':'−')+money(Math.abs(n)), cls=n=>n>=0?'pos':'neg', signedPct=n=>(n>=0?'+':'')+pct(n), fmtTime=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const safe=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -90,7 +107,7 @@ const snapshotStream=createSnapshotTransport({onSnapshot:next=>{
  if(!session||busy)return false;
  revision++;receiveSnapshot(next,'LIVE STREAM');return true;
 }});
-async function command(path,options){if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){journalGeneration++;journalPending=false;journalRows=[];journalCursor=null;journalError='';operationsGeneration++;operationsResult=null;operationsPending=false;operationsError='';allocationGeneration++;allocationResult=null;allocationPending=false;allocationError='';projectionGeneration++;projectionResult=null;projectionPending=false;projectionError='';accountingGeneration++;accountingResult=null;accountingPending=false;accountingError='';performanceGeneration++;performanceResult=null;performancePending=false;performanceError='';benchmarkGeneration++;benchmarkResult=null;benchmarkPending=false;benchmarkError='';limitGeneration++;limitRows=[];limitCursor=null;limitLoading=false;limitError='';limitId=null;limitDraft.price='';limitAuditGeneration++;limitAuditResult=null;limitAuditPending=false;limitAuditError='';}render();if(session&&path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(session&&path.startsWith('/reset')&&page==='accounting')loadAccounting();if(session&&path.startsWith('/reset')&&page==='performance')loadPerformance();if(session&&path.startsWith('/reset')&&page==='benchmark')loadBenchmark();if(session&&path.startsWith('/reset')&&page==='limits')loadLimitPage(true);if(session&&path.startsWith('/reset')&&page==='operations')loadOperations();if(session&&path.startsWith('/reset')&&page==='events'){loadEvents(true);loadConsumer()}}catch(e){toast(e.message)}finally{busy=false;if(session)snapshotStream.start()}}
+async function command(path,options){if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();try{apply(await api(path,options));if(path.startsWith('/reset')){invalidateAccountViews();clearAttempt();}render();if(session&&path.startsWith('/reset')&&page==='transactions')loadLedger(true);if(session&&path.startsWith('/reset')&&page==='accounting')loadAccounting();if(session&&path.startsWith('/reset')&&page==='performance')loadPerformance();if(session&&path.startsWith('/reset')&&page==='benchmark')loadBenchmark();if(session&&path.startsWith('/reset')&&page==='limits')loadLimitPage(true);if(session&&path.startsWith('/reset')&&page==='operations')loadOperations();if(session&&path.startsWith('/reset')&&page==='events'){loadEvents(true);loadConsumer()}}catch(e){toast(e.message)}finally{busy=false;if(session)snapshotStream.start()}}
 const titles={overview:'Overview',holdings:'Holdings',market:'Market watch',transactions:'Transactions',limits:'Limit orders',accounting:'Cost basis & lots',performance:'Performance',benchmark:'Benchmark',rebalance:'Rebalance planner',risk:'Risk analytics',operations:'Operations',events:'Event journal',architecture:'Engineering guide'};
 function title(h,description,actions=''){return '<div class="titlebar"><div><div class="eyebrow">PORTFOLIO / USD</div><h1>'+h+'</h1><p>'+description+'</p></div>'+actions+'</div>'}
 function kpi(label,num,detail,c=''){return '<div class="panel kpi"><div class="kpi-label">'+label+'</div><div class="kpi-value '+c+'">'+num+'</div><div class="kpi-detail">'+detail+'</div></div>'}
@@ -132,13 +149,15 @@ function scenarioPanel(s){
 }
 async function runScenario(){
  if(scenarioPending)return;
+ const generation=++scenarioGeneration;
  scenarioPending=true;scenarioError='';scenarioResult=null;render();
  try{
   const sectors=Object.keys(stats(state).sector);
   const body=scenarioBody(scenarioDefault,Object.fromEntries(Object.entries(sectorOverrides).filter(([k])=>sectors.includes(k))));
-  scenarioResult=await api('/risk/stress',{method:'POST',body:JSON.stringify(body)});
- }catch(e){scenarioError=e.message}
- finally{scenarioPending=false;if(page==='risk')render()}
+  const result=await api('/risk/stress',{method:'POST',body:JSON.stringify(body)});
+  if(generation===scenarioGeneration)scenarioResult=result;
+ }catch(e){if(generation===scenarioGeneration)scenarioError=e.message}
+ finally{if(generation===scenarioGeneration){scenarioPending=false;if(page==='risk'&&session)render()}}
 }
 function projectionPanel(){
  const count=state.returns.length;
@@ -311,9 +330,9 @@ async function loadConsumer(advance=false){
  if(page==='events')render();
  try{
   if(advance)await api('/events/projection/advance?limit=100',{method:'POST'});
-  const status=await api('/events/projection'), audit=await api('/events/projection/audit');
-  if(generation===consumerGeneration&&session){consumerState=status;consumerAudit=audit;}
- }catch(e){if(generation===consumerGeneration){consumerError=e.message;consumerAudit=null;}}
+  const {status,audit,worker}=await api('/events/projection/inspection');
+  if(generation===consumerGeneration&&session){consumerState=status;consumerAudit=audit;consumerWorker=worker;}
+ }catch(e){if(generation===consumerGeneration){consumerError=e.message;consumerState=null;consumerAudit=null;consumerWorker=null;}}
  finally{if(generation===consumerGeneration){consumerPending=false;if(page==='events'&&session)render();}}
 }
 function eventsPage(){
@@ -323,11 +342,11 @@ function eventsPage(){
   '<label>Event type <select id="eventType" '+(journalPending?'disabled':'')+'>'+eventTypeOptions(journalType)+'</select></label></div>'+
   '<div id="eventResult" aria-live="polite">'+eventResultHtml()+'</div></div>'+
   (consumerError?'<div class="panel bodypad neg" role="alert">'+safe(consumerError)+'</div>':'')+
-  projectionHtml(consumerState,consumerAudit,canMutate(),consumerPending);
+  projectionHtml(consumerState,consumerAudit,canMutate(),consumerPending,consumerWorker);
 }
 function eventResultHtml(){
  if(journalError)return '<div class="bodypad neg" role="alert">'+safe(journalError)+'</div>';
- return '<div class="scroll"><table><thead><tr><th>Event ID</th><th>Type</th><th>Request</th><th>Instrument</th><th>Quantity</th><th>Price cents</th><th>Ledger seq</th><th>UTC</th></tr></thead><tbody>'+
+ return '<div class="scroll"><table><thead><tr><th>Event ID</th><th>Type</th><th>Request</th><th>Instrument</th><th>Side</th><th>Quantity</th><th>Price cents</th><th>Ledger seq</th><th>Order seq</th><th>Reason</th><th>UTC</th></tr></thead><tbody>'+
   eventRows(journalRows)+'</tbody></table></div><div class="table-bottom">'+
   (journalPending?'Loading…':journalRows.length+' event(s) loaded')+' <button data-events-more '+(journalPending||journalCursor===null?'disabled':'')+'>Load older</button></div>';
 }
@@ -389,21 +408,44 @@ async function reviewOrder(){
  catch(e){if(generation===reviewGeneration)reviewError=e.message;}
  finally{if(generation===reviewGeneration){reviewPending=false;if($('#tradeDialog').open)orderSummary();}}
 }
-function setSide(s){if(side!==s){orderId=crypto.randomUUID();clearReview();}side=s;$$('[data-side]').forEach(b=>b.classList.toggle('selected',b.dataset.side===s));$('#submitTrade').textContent='Execute simulated '+s;$('#orderError').textContent='';orderSummary()}
-function openTrade(symbol='AAPL'){if(!canMutate()){toast('Owner access required');return}if(!state){toast('Waiting for backend');return;}orderId=crypto.randomUUID();clearReview();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
+function setSide(s){if(busy)return;if(side!==s){clearAttempt();orderId=crypto.randomUUID();clearReview();}side=s;$$('[data-side]').forEach(b=>b.classList.toggle('selected',b.dataset.side===s));$('#submitTrade').textContent='Execute simulated '+s;$('#orderError').textContent='';orderSummary()}
+function openTrade(symbol='AAPL'){if(busy)return;if(!canMutate()){toast('Owner access required');return}if(!state){toast('Waiting for backend');return;}clearAttempt();orderId=crypto.randomUUID();clearReview();$('#symbol').innerHTML=assets.map(a=>'<option value="'+a.symbol+'">'+a.symbol+' — '+a.name+'</option>').join('');$('#symbol').value=symbol;$('#qty').value=1;setSide('buy');$('#tradeDialog').showModal();orderSummary()}
 $('#newTrade').onclick=()=>openTrade();$('#closeTrade').onclick=()=>$('#tradeDialog').close();
-function editDraft(){orderId=crypto.randomUUID();clearReview();$('#orderError').textContent='';orderSummary()}
+function clearAttempt(){lastAttempt=null;$('#lookupTrade').hidden=true;}
+function editDraft(){if(busy)return;clearAttempt();orderId=crypto.randomUUID();clearReview();$('#orderError').textContent='';orderSummary()}
 $('#symbol').onchange=editDraft;$('#qty').oninput=editDraft;
 $('#previewTrade').onclick=reviewOrder;
 $('#maxTrade').onclick=()=>{if(!state||busy)return;const d=orderDraft(),max=estimatedMaximum({cash:state.cash,held:state.positions[d.symbol]?.qty||0,price:state.quotes[d.symbol],side});if(max>0){$('#qty').value=max;editDraft();}};
 $('#tradeDialog').addEventListener('close',clearReview);
-$('#tradeForm').onsubmit=async e=>{e.preventDefault();if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();$('#submitTrade').disabled=true;$('#orderError').textContent='';
- try{let symbol=$('#symbol').value,qty=Number($('#qty').value);const fill=await api('/orders',{method:'POST',body:JSON.stringify({symbol,qty,side,id:orderId,expectedPrice:displayedPrice})});const confirmation=fill.side.toUpperCase()+' '+fill.qty+' '+fill.symbol+' filled at '+money(fill.price);
- $('#tradeDialog').close();toast(confirmation);
+$('#tradeDialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+function lockTicket(locked){
+ for(const node of $$('#symbol,#qty,#closeTrade,#submitTrade,#lookupTrade,[data-side]'))node.disabled=locked;
+}
+$('#lookupTrade').onclick=async()=>{
+ if(busy||!lastAttempt||!session)return;
+ const attempt=lastAttempt;
+ busy=true;lockTicket(true);
+ try{
+  const fill=verifiedExecution(await api(executionLookupPath(attempt.id)),attempt);
+  if(lastAttempt!==attempt||!session)return;
+  clearAttempt();$('#tradeDialog').close();
+  toast('Confirmed existing '+fill.side+' '+fill.qty+' '+fill.symbol+' at '+money(fill.price));
+  try{apply(await api(compactPortfolio));render();}catch{}
+ }catch(error){
+  if(lastAttempt===attempt&&session)$('#orderError').textContent=error.status===404
+    ?'No execution found in the current ledger. This does not cancel an in-flight request. Request ID: '+attempt.id
+    :error.message+' · Request ID: '+attempt.id;
+ }finally{busy=false;lockTicket(false);if($('#tradeDialog').open)orderSummary();}
+};
+$('#tradeForm').onsubmit=async e=>{e.preventDefault();if(!canMutate()){toast('Owner access required');return}if(busy)return;busy=true;revision++;snapshotStream.stop();lockTicket(true);$('#orderError').textContent='';
+ const attempt={symbol:$('#symbol').value,qty:Number($('#qty').value),side,id:orderId,expectedPrice:displayedPrice};
+ lastAttempt=attempt;
+ try{const fill=verifiedExecution(await api('/orders',{method:'POST',body:JSON.stringify(attempt)}),attempt);const confirmation=fill.side.toUpperCase()+' '+fill.qty+' '+fill.symbol+' filled at '+money(fill.price);
+ clearAttempt();$('#tradeDialog').close();toast(confirmation);
  try{apply(await api(compactPortfolio));render();if(page==='transactions')loadLedger(true);}
  catch{toast(confirmation+' · portfolio refresh pending');}}
- catch(e){$('#orderError').textContent=e.message+' — retry the same unchanged ticket if the response was lost.';clearReview();try{apply(await api(compactPortfolio));orderSummary()}catch{}}
- finally{busy=false;$('#submitTrade').disabled=false;if($('#tradeDialog').open)orderSummary();if(session)snapshotStream.start()}};
+ catch(e){if(!session)return;$('#orderError').textContent=e.message+' · Request ID: '+attempt.id+' — check execution before submitting a new ticket.';$('#lookupTrade').hidden=false;clearReview();try{apply(await api(compactPortfolio));orderSummary()}catch{}}
+ finally{busy=false;lockTicket(false);if($('#tradeDialog').open)orderSummary();if(session)snapshotStream.start()}};
 $('#pause').onclick=()=>{if(state&&canMutate())command('/feed?includeTransactions=false',{method:'PUT',body:JSON.stringify({running:!running})})};
 $('#reset').onclick=()=>{if(state&&canMutate()&&confirm('Reset all demo orders and holdings?'))command('/reset?includeTransactions=false',{method:'POST',headers:{'X-Confirm-Reset':'RESET-DEMO'}})};
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-session-retry')){initializeSession();return}if(b.dataset.page)go(b.dataset.page);if(b.dataset.go)go(b.dataset.go);if(b.dataset.trade)openTrade(b.dataset.trade);if(b.dataset.side)setSide(b.dataset.side);if(b.dataset.range){range=Number(b.dataset.range);render()}if(b.hasAttribute('data-audit')){b.disabled=true;try{const a=await api('/audit');const node=$('#auditResult');if(node)node.innerHTML='<div class="panel bodypad section"><h2 class="'+(a.reconciled?'pos':'neg')+'">'+(a.reconciled?'Ledger reconciled':'Reconciliation discrepancies')+'</h2><p>'+a.fillCount+' fills replayed · Ledger cash '+money(a.ledgerCash)+' · Stored cash '+money(a.storedCash)+'</p><p>'+a.discrepancies.map(safe).join(' · ')+'</p></div>'}catch(e){toast(e.message)}finally{b.disabled=false}}if(b.hasAttribute('data-limit-audit'))loadLimitAudit();if(b.hasAttribute('data-limit-refresh'))loadLimitPage(true);if(b.hasAttribute('data-limit-more'))loadLimitPage(false);if(b.dataset.limitCancel)cancelLimitOrder(b.dataset.limitCancel,b);if(b.hasAttribute('data-operations-refresh'))loadOperations();if(b.hasAttribute('data-events-refresh'))loadEvents(true);if(b.hasAttribute('data-project-refresh'))loadConsumer();if(b.hasAttribute('data-project-advance'))loadConsumer(true);if(b.hasAttribute('data-events-more'))loadEvents(false);if(b.hasAttribute('data-benchmark-refresh'))loadBenchmark();if(b.hasAttribute('data-performance-refresh'))loadPerformance();if(b.hasAttribute('data-accounting-refresh'))loadAccounting();if(b.hasAttribute('data-scenario'))runScenario();if(b.hasAttribute('data-projection'))runProjection();if(b.hasAttribute('data-ledger-refresh'))loadLedger(true);if(b.hasAttribute('data-ledger-more'))loadLedger(false);if(b.hasAttribute('data-execution-report'))loadExecutionReport();if(b.hasAttribute('data-export-all'))exportAllExecutions(b);if(b.hasAttribute('data-export')){let url=URL.createObjectURL(new Blob([ledgerCsv(ledgerRows)],{type:'text/csv'})),a=document.createElement('a');a.href=url;a.download='aperture-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}});
