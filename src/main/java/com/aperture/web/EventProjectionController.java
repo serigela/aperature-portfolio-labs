@@ -14,6 +14,9 @@ public class EventProjectionController {
     @GetMapping public ResponseEntity<EventProjectionService.Status> status(){
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(consumer.status());
     }
+    @GetMapping("/inspection") public ResponseEntity<EventProjectionService.Inspection> inspection(){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(consumer.inspect());
+    }
     @GetMapping("/audit") public ResponseEntity<EventProjectionService.Audit> audit(){
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(consumer.audit());
     }

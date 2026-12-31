@@ -31,6 +31,15 @@ class EventProjectionIntegrationTest {
         }
         assertEquals(5,consumer.status().totals().buyFills());assertTrue(consumer.audit().reconciled());
     }
+    @Test void inspectionAuditsExactlyTheReportedCheckpoint(){
+        portfolio.execute(new PortfolioService.Order("inspect-one","AAPL",buy,1,null));
+        consumer.advance(1);
+        portfolio.execute(new PortfolioService.Order("inspect-two","AAPL",buy,1,null));
+        var inspection=consumer.inspect();
+        assertEquals(inspection.status().totals(),inspection.audit().stored());
+        assertTrue(inspection.audit().reconciled());
+        assertEquals(1,inspection.status().pendingCount());
+    }
     @Test void rollbackLeavesCheckpointAndTotalsUnchanged(){
         portfolio.execute(new PortfolioService.Order("rolled-projection","AAPL",buy,1,null));
         var before=consumer.status();

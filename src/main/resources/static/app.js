@@ -311,7 +311,7 @@ async function loadConsumer(advance=false){
  if(page==='events')render();
  try{
   if(advance)await api('/events/projection/advance?limit=100',{method:'POST'});
-  const status=await api('/events/projection'), audit=await api('/events/projection/audit');
+  const {status,audit}=await api('/events/projection/inspection');
   if(generation===consumerGeneration&&session){consumerState=status;consumerAudit=audit;}
  }catch(e){if(generation===consumerGeneration){consumerError=e.message;consumerAudit=null;}}
  finally{if(generation===consumerGeneration){consumerPending=false;if(page==='events'&&session)render();}}
