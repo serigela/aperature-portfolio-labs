@@ -329,7 +329,7 @@ function eventsPage(){
 }
 function eventResultHtml(){
  if(journalError)return '<div class="bodypad neg" role="alert">'+safe(journalError)+'</div>';
- return '<div class="scroll"><table><thead><tr><th>Event ID</th><th>Type</th><th>Request</th><th>Instrument</th><th>Quantity</th><th>Price cents</th><th>Ledger seq</th><th>UTC</th></tr></thead><tbody>'+
+ return '<div class="scroll"><table><thead><tr><th>Event ID</th><th>Type</th><th>Request</th><th>Instrument</th><th>Side</th><th>Quantity</th><th>Price cents</th><th>Ledger seq</th><th>Order seq</th><th>Reason</th><th>UTC</th></tr></thead><tbody>'+
   eventRows(journalRows)+'</tbody></table></div><div class="table-bottom">'+
   (journalPending?'Loading…':journalRows.length+' event(s) loaded')+' <button data-events-more '+(journalPending||journalCursor===null?'disabled':'')+'>Load older</button></div>';
 }
