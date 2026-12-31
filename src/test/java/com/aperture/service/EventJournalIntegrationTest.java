@@ -69,6 +69,19 @@ class EventJournalIntegrationTest {
         assertThrows(IllegalArgumentException.class,()->journal.replay(-1,1,null));
         assertThrows(IllegalArgumentException.class,()->journal.replay(0,201,null));
     }
+    @Test void replayHighWaterExcludesLaterEventsEvenAcrossPages(){
+        portfolio.execute(new PortfolioService.Order("frozen-a","AAPL",buy,1,null));
+        portfolio.execute(new PortfolioService.Order("frozen-b","AAPL",buy,1,null));
+        long through=journal.recent(null,1,null).items().getFirst().eventId();
+        var page=journal.replay(0,1,null,through);
+        assertTrue(page.hasMore());
+        portfolio.execute(new PortfolioService.Order("frozen-c","AAPL",buy,1,null));
+        var next=journal.replay(page.nextAfterId(),1,null,through);
+        assertEquals("frozen-b",next.items().getFirst().requestId());
+        assertFalse(next.hasMore());
+        assertTrue(journal.replay(through,1,null,through).items().isEmpty());
+        assertThrows(IllegalArgumentException.class,()->journal.replay(through,1,null,through-1));
+    }
     @Test void resetPreservesEventIdsAndDistinguishesReusedOrderIds(){
         var request=new PortfolioService.Order("reused","AAPL",buy,1,null);
         portfolio.execute(request);
