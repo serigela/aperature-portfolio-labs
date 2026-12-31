@@ -66,6 +66,12 @@ public class PortfolioController {
         @RequestParam String symbol,@RequestParam com.aperture.domain.PortfolioMath.Side side,@RequestParam long qty){
         return previews.preview(symbol,side,qty);
     }
+    @GetMapping("/orders/execution") public ResponseEntity<?> execution(@RequestParam String requestId){
+        var fill=service.executionByRequestId(requestId);
+        if(fill.isEmpty())return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore())
+            .body(Map.of("error","No execution found in the current demo ledger"));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(fill.get());
+    }
     @PostMapping("/orders") public ResponseEntity<PortfolioService.Transaction> order(@RequestBody PortfolioService.Order request){
         return ResponseEntity.ok(service.execute(request));
     }
