@@ -33,7 +33,7 @@ function syncAccessControls(){
 }
 function invalidateSession(error){
  session=null;state=null;revision++;snapshotStream.stop();
- consumerGeneration++;consumerState=null;consumerAudit=null;consumerPending=false;consumerError="";
+ consumerGeneration++;consumerState=null;consumerAudit=null;consumerWorker=null;consumerPending=false;consumerError="";
  journalGeneration++;journalRows=[];journalCursor=null;journalPending=false;journalError="";
  if($('#tradeDialog').open)$('#tradeDialog').close();
  syncAccessControls();
@@ -53,7 +53,7 @@ async function initializeSession(){
   snapshotStream.start();
  }catch(error){invalidateSession(error); }finally{sessionPending=false;}
 }
-let consumerState=null,consumerAudit=null,consumerPending=false,consumerError="",consumerGeneration=0;
+let consumerState=null,consumerAudit=null,consumerWorker=null,consumerPending=false,consumerError="",consumerGeneration=0;
 let journalRows=[],journalCursor=null,journalPending=false,journalError="",journalType="",journalGeneration=0;
 let operationsResult=null,operationsPending=false,operationsError='',operationsGeneration=0;
 let state=null,page='overview',running=false,side='buy',range=100,filter='all',query='',stress=10;
@@ -311,9 +311,9 @@ async function loadConsumer(advance=false){
  if(page==='events')render();
  try{
   if(advance)await api('/events/projection/advance?limit=100',{method:'POST'});
-  const {status,audit}=await api('/events/projection/inspection');
-  if(generation===consumerGeneration&&session){consumerState=status;consumerAudit=audit;}
- }catch(e){if(generation===consumerGeneration){consumerError=e.message;consumerAudit=null;}}
+  const {status,audit,worker}=await api('/events/projection/inspection');
+  if(generation===consumerGeneration&&session){consumerState=status;consumerAudit=audit;consumerWorker=worker;}
+ }catch(e){if(generation===consumerGeneration){consumerError=e.message;consumerState=null;consumerAudit=null;consumerWorker=null;}}
  finally{if(generation===consumerGeneration){consumerPending=false;if(page==='events'&&session)render();}}
 }
 function eventsPage(){
@@ -323,7 +323,7 @@ function eventsPage(){
   '<label>Event type <select id="eventType" '+(journalPending?'disabled':'')+'>'+eventTypeOptions(journalType)+'</select></label></div>'+
   '<div id="eventResult" aria-live="polite">'+eventResultHtml()+'</div></div>'+
   (consumerError?'<div class="panel bodypad neg" role="alert">'+safe(consumerError)+'</div>':'')+
-  projectionHtml(consumerState,consumerAudit,canMutate(),consumerPending);
+  projectionHtml(consumerState,consumerAudit,canMutate(),consumerPending,consumerWorker);
 }
 function eventResultHtml(){
  if(journalError)return '<div class="bodypad neg" role="alert">'+safe(journalError)+'</div>';
